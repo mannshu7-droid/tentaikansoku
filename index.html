@@ -1,0 +1,1001 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天体観測アシスタント（品川区豊町）</title>
+<meta name="claude:search" content="Astronomy observing helper. Enter a date and time to see an all-sky star chart with constellations, the Moon phase and position, planets, bright stars, and which deep-sky objects are visible with a chosen telescope. Dark night-sky styling with a red night-vision mode. Also known as a planetarium or star chart.">
+
+<style>
+:root{--bg:#070b16;--panel:#0f1629;--panel2:#151e38;--line:#26345c;--tx:#dbe4ff;--dim:#8d9bc4;--acc:#6ea8ff;--ok:#5fd68a;--warn:#ffc15e;--bad:#ff7b7b}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 -apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;padding:0 0 40px}
+header{padding:14px 16px 6px}
+h1{font-size:20px;margin:0}
+.sub{color:var(--dim);font-size:12px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
+.card h2{font-size:15px;margin:0 0 8px;color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+label{font-size:12px;color:var(--dim);display:flex;flex-direction:column;gap:2px}
+label.inline{flex-direction:row;align-items:center;gap:6px;color:var(--tx)}
+input,select,button{font:inherit;color:var(--tx);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+input[type=range]{padding:0;width:100%}
+input[type=checkbox]{width:auto}
+button{cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.on{background:#27407a;border-color:var(--acc)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.canvasbox{position:relative;background:#000;border-radius:12px;overflow:hidden;border:1px solid var(--line);touch-action:none}
+canvas#sky{display:block;width:100%}
+.hint{color:var(--dim);font-size:12px;margin:6px 2px}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:4px 6px;border-bottom:1px solid #1d2a4d;text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:500;white-space:nowrap}
+tr.clk{cursor:pointer}
+tr.clk:hover{background:#18244a}
+tr.sel{background:#223466}
+.r-a{color:var(--ok)}.r-b{color:#8fd6ff}.r-c{color:var(--warn)}.r-d{color:var(--bad)}
+.dim{color:var(--dim)}
+ul.sum{margin:0;padding-left:18px}
+ul.sum li{margin:3px 0}
+.badge{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;border:1px solid var(--line);color:var(--dim)}
+#redveil{position:fixed;inset:0;background:#ff0000;mix-blend-mode:multiply;pointer-events:none;z-index:9999;display:none}
+body.red #redveil{display:block}
+.warn{color:var(--warn)}
+details summary{cursor:pointer;color:var(--dim);font-size:12px}
+.moonrow{display:flex;gap:12px;align-items:center}
+</style>
+</head>
+<body>
+<div id="redveil"></div>
+<header class="wrap">
+  <h1>🔭 天体観測アシスタント</h1>
+  <div class="sub">観測地：東京都品川区豊町4丁目付近（北緯 <span id="latv"></span>° 東経 <span id="lonv"></span>°）／日時は日本標準時（JST）</div>
+</header>
+
+<div class="wrap">
+<section class="card">
+  <div class="row">
+    <label>観測日時（JST）<input type="datetime-local" id="dt"></label>
+    <div class="btns" id="timebtns">
+      <button data-m="-1440">−1日</button><button data-m="-60">−1時間</button><button data-m="-10">−10分</button>
+      <button id="nowbtn">今</button>
+      <button data-m="10">+10分</button><button data-m="60">+1時間</button><button data-m="1440">+1日</button>
+    </div>
+    <label class="inline"><input type="checkbox" id="live">現在時刻に追従</label>
+  </div>
+  <div style="margin-top:8px">
+    <label>この日の夜をスライド（正午〜翌正午）：<span id="slidelbl"></span><input type="range" id="slider" min="0" max="1440" step="5"></label>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <label>望遠鏡・双眼鏡
+      <select id="ap">
+        <option value="0">肉眼のみ</option>
+        <option value="50">双眼鏡 7×50（口径50mm）</option>
+        <option value="60">小型望遠鏡 口径60mm</option>
+        <option value="80" selected>望遠鏡 口径80mm</option>
+        <option value="100">望遠鏡 口径100mm</option>
+        <option value="130">望遠鏡 口径130mm</option>
+        <option value="200">ドブソニアン 口径200mm</option>
+        <option value="300">大型 口径300mm</option>
+      </select>
+    </label>
+    <label>空の暗さ
+      <select id="skysel">
+        <option value="3.0">都心の明るい空（肉眼3等）</option>
+        <option value="4.0" selected>市街地（肉眼4等）</option>
+        <option value="5.0">郊外（肉眼5等）</option>
+        <option value="6.0">暗い郊外（肉眼6等）</option>
+        <option value="6.8">暗い空（肉眼6.8等）</option>
+      </select>
+    </label>
+    <label class="inline"><input type="checkbox" id="redmode">赤色モード（暗順応）</label>
+  </div>
+  <details style="margin-top:8px"><summary>観測地点を変更</summary>
+    <div class="row" style="margin-top:6px">
+      <label>緯度<input id="lat" type="number" step="0.0001" style="width:120px"></label>
+      <label>経度<input id="lon" type="number" step="0.0001" style="width:120px"></label>
+      <button id="geo">現在地を使う</button>
+      <button id="home">豊町4丁目に戻す</button>
+    </div>
+  </details>
+</section>
+
+<div class="grid">
+  <div>
+    <div class="row" style="margin-bottom:6px">
+      <div class="btns">
+        <button id="m-sky" class="on">全天図</button>
+        <button id="m-look">方位ビュー</button>
+        <button id="sensorbtn">📱 スマホセンサーで空にかざす</button>
+      </div>
+      <label class="inline"><input type="checkbox" id="o-lines" checked>星座線</label>
+      <label class="inline"><input type="checkbox" id="o-names" checked>名前</label>
+      <label class="inline"><input type="checkbox" id="o-dso" checked>望遠鏡向け天体</label>
+    </div>
+    <div class="canvasbox"><canvas id="sky"></canvas></div>
+    <div class="hint" id="charthint"></div>
+    <div id="lookctl" style="display:none" class="card">
+      <div class="row">
+        <label style="min-width:160px;flex:1">視野の広さ：<span id="fovv"></span>°<input type="range" id="fov" min="15" max="120" step="1" value="70"></label>
+        <label>方位補正（°）<input type="number" id="offset" value="0" step="1" style="width:90px"></label>
+        <button id="calib">選択中の天体に方位を合わせる</button>
+      </div>
+      <div class="hint" id="sensmsg"></div>
+    </div>
+  </div>
+
+  <div>
+    <section class="card"><h2>今の空のまとめ</h2><div id="summary"></div></section>
+    <section class="card"><h2>選択中の天体</h2><div id="detail" class="dim">星や天体を図やリストでタップすると詳細が出ます。</div></section>
+  </div>
+</div>
+
+<section class="card"><h2>月・太陽・惑星</h2><div id="bodies"></div></section>
+<section class="card"><h2>望遠鏡でのおすすめ天体 <span class="badge" id="aplabel"></span></h2><div id="dsolist"></div>
+  <label class="inline" style="margin-top:6px"><input type="checkbox" id="showhard">難しい天体も表示する</label></section>
+<section class="card"><h2>見えている明るい星</h2><div id="starlist"></div></section>
+<div class="hint">※ 位置は低精度の近似計算（惑星は数分角、月は約0.3°程度）です。見え方の判定は光害・月明かり・高度から出した目安です。</div>
+</div>
+
+<script>
+'use strict';
+/* ================= 基本ユーティリティ ================= */
+const D2R=Math.PI/180, R2D=180/Math.PI, PI=Math.PI;
+const sin=Math.sin, cos=Math.cos;
+const $=id=>document.getElementById(id);
+const mod=(x,m)=>((x%m)+m)%m;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const JST=9*3600*1000;
+const DIR16=['北','北北東','北東','東北東','東','東南東','南東','南南東','南','南南西','南西','西南西','西','西北西','北西','北北西'];
+const dirName=az=>DIR16[Math.round(mod(az,360)/22.5)%16];
+const fmtAz=az=>dirName(az)+' '+Math.round(mod(az,360))+'°';
+const jdOf=ms=>ms/86400000+2440587.5;
+const pad=n=>String(n).padStart(2,'0');
+const toJstInput=ms=>new Date(ms+JST).toISOString().slice(0,16);
+const parseJstInput=s=>Date.parse(s+':00+09:00');
+const hm=ms=>new Date(ms+JST).toISOString().slice(11,16);
+const home={lat:35.608,lon:139.716}; // 品川区豊町4丁目付近
+
+const state={lat:home.lat,lon:home.lon,t:Date.now(),aperture:80,sky:4.0,mode:'sky',yaw:180,pitch:35,fov:70,
+  sel:null,live:false,offset:0,showLines:true,showNames:true,showDSO:true,showHard:false};
+
+/* ================= 天文計算 ================= */
+function gmst(jd){return mod(280.46061837+360.98564736629*(jd-2451545),360);}
+function altaz(raDeg,decDeg,gst,lat,lon){
+  const H=(gst+lon-raDeg)*D2R, dec=decDeg*D2R, phi=lat*D2R;
+  const alt=Math.asin(sin(phi)*sin(dec)+cos(phi)*cos(dec)*cos(H));
+  const az=Math.atan2(-cos(dec)*sin(H), sin(dec)*cos(phi)-cos(dec)*cos(H)*sin(phi));
+  return {alt:alt*R2D, az:mod(az*R2D,360)};
+}
+function precParams(T){
+  const as=D2R/3600;
+  return {zeta:(2306.2181*T+0.30188*T*T+0.017998*T*T*T)*as,
+          z:(2306.2181*T+1.09468*T*T+0.018203*T*T*T)*as,
+          theta:(2004.3109*T-0.42665*T*T-0.041833*T*T*T)*as};
+}
+function precessP(raDeg,decDeg,P){
+  const a=raDeg*D2R, d=decDeg*D2R;
+  const A=cos(d)*sin(a+P.zeta);
+  const B=cos(P.theta)*cos(d)*cos(a+P.zeta)-sin(P.theta)*sin(d);
+  const C=sin(P.theta)*cos(d)*cos(a+P.zeta)+cos(P.theta)*sin(d);
+  return [mod((Math.atan2(A,B)+P.z)*R2D,360), Math.asin(clamp(C,-1,1))*R2D];
+}
+function angSepAltAz(a1,z1,a2,z2){
+  a1*=D2R;a2*=D2R;
+  return Math.acos(clamp(sin(a1)*sin(a2)+cos(a1)*cos(a2)*cos((z1-z2)*D2R),-1,1))*R2D;
+}
+function angSepEq(r1,d1,r2,d2){return angSepAltAz(d1,r1,d2,r2);}
+const oblq=T=>(23.439291-0.0130042*T)*D2R;
+
+function sunEq(d){
+  const M=D2R*(357.5291+0.98560028*d);
+  const C=D2R*(1.9148*sin(M)+0.02*sin(2*M)+0.0003*sin(3*M));
+  const L=M+C+D2R*102.9372+PI;
+  const e=oblq(d/36525);
+  return {ra:mod(Math.atan2(sin(L)*cos(e),cos(L))*R2D,360), dec:Math.asin(sin(e)*sin(L))*R2D, lon:mod(L*R2D,360)};
+}
+function moonEq(d){
+  const L=218.316+13.176396*d, M=134.963+13.064993*d, F=93.272+13.229350*d, D=297.850+12.190749*d, Ms=357.529+0.98560028*d;
+  const s=x=>sin(x*D2R), c=x=>cos(x*D2R);
+  const lon=L+6.289*s(M)+1.274*s(2*D-M)+0.658*s(2*D)+0.214*s(2*M)-0.186*s(Ms)-0.114*s(2*F);
+  const lat=5.128*s(F)+0.281*s(M+F)+0.278*s(M-F)+0.173*s(2*D-F);
+  const dist=385001-20905*c(M)-3699*c(2*D-M)-2956*c(2*D);
+  const l=lon*D2R,b=lat*D2R,e=oblq(d/36525);
+  const x=cos(b)*cos(l), y=cos(b)*sin(l)*cos(e)-sin(b)*sin(e), z=cos(b)*sin(l)*sin(e)+sin(b)*cos(e);
+  return {ra:mod(Math.atan2(y,x)*R2D,360), dec:Math.asin(z)*R2D, dist, lon:mod(lon,360)};
+}
+/* JPL Standish 近似軌道要素 (1800-2050) a,da,e,de,I,dI,L,dL,w(ϖ),dw,Ω,dΩ */
+const EL={
+ mercury:[0.38709927,0.00000037,0.20563593,0.00001906,7.00497902,-0.00594749,252.25032350,149472.67411175,77.45779628,0.16047689,48.33076593,-0.12534081],
+ venus:[0.72333566,0.00000390,0.00677672,-0.00004107,3.39467605,-0.00078890,181.97909950,58517.81538729,131.60246718,0.00268329,76.67984255,-0.27769418],
+ earth:[1.00000261,0.00000562,0.01671123,-0.00004392,-0.00001531,-0.01294668,100.46457166,35999.37244981,102.93768193,0.32327364,0,0],
+ mars:[1.52371034,0.00001847,0.09339410,0.00007882,1.84969142,-0.00813131,-4.55343205,19140.30268499,-23.94362959,0.44441088,49.55953891,-0.29257343],
+ jupiter:[5.20288700,-0.00011607,0.04838624,-0.00013253,1.30439695,-0.00183714,34.39644051,3034.74612775,14.72847983,0.21252668,100.47390909,0.20469106],
+ saturn:[9.53667594,-0.00125060,0.05386179,-0.00050991,2.48599187,0.00193609,49.95424423,1222.49362201,92.59887831,-0.41897216,113.66242448,-0.28867794],
+ uranus:[19.18916464,-0.00196176,0.04725744,-0.00004397,0.77263783,-0.00242939,313.23810451,428.48202785,170.95427630,0.40805281,74.01692503,0.04240589],
+ neptune:[30.06992276,0.00026291,0.00859048,0.00005105,1.77004347,0.00035372,-55.12002969,218.45945325,44.96476227,-0.32241464,131.78422574,-0.00508664]
+};
+const ANG1AU={mercury:6.73,venus:16.69,mars:9.35,jupiter:196.7,saturn:166.2,uranus:70.5,neptune:68.3};
+function helio(name,T){
+  const e=EL[name];
+  const a=e[0]+e[1]*T, ec=e[2]+e[3]*T, I=(e[4]+e[5]*T)*D2R, L=e[6]+e[7]*T, w=e[8]+e[9]*T, Om=e[10]+e[11]*T;
+  let M=mod(L-w,360); if(M>180)M-=360; M*=D2R;
+  let E=M+ec*sin(M);
+  for(let i=0;i<10;i++) E+=(M-E+ec*sin(E))/(1-ec*cos(E));
+  const xp=a*(cos(E)-ec), yp=a*Math.sqrt(1-ec*ec)*sin(E);
+  const om=(w-Om)*D2R, O=Om*D2R;
+  return [
+    (cos(om)*cos(O)-sin(om)*sin(O)*cos(I))*xp+(-sin(om)*cos(O)-cos(om)*sin(O)*cos(I))*yp,
+    (cos(om)*sin(O)+sin(om)*cos(O)*cos(I))*xp+(-sin(om)*sin(O)+cos(om)*cos(O)*cos(I))*yp,
+    (sin(om)*sin(I))*xp+(cos(om)*sin(I))*yp];
+}
+function planetMag(n,r,dl,i){
+  const l=5*Math.log10(r*dl);
+  switch(n){
+    case 'mercury':return -0.42+l+0.0380*i-0.000273*i*i+0.000002*i**3;
+    case 'venus':return -4.40+l+0.0009*i+0.000239*i*i-0.00000065*i**3;
+    case 'mars':return -1.52+l+0.016*i;
+    case 'jupiter':return -9.40+l+0.005*i;
+    case 'saturn':return -8.88+l;
+    case 'uranus':return -7.19+l;
+    default:return -6.87+l;
+  }
+}
+function planetGeo(name,T){
+  const p=helio(name,T), e=helio('earth',T);
+  const g=[p[0]-e[0],p[1]-e[1],p[2]-e[2]];
+  const eps=23.43928*D2R;
+  const xe=g[0], ye=g[1]*cos(eps)-g[2]*sin(eps), ze=g[1]*sin(eps)+g[2]*cos(eps);
+  const delta=Math.hypot(g[0],g[1],g[2]), r=Math.hypot(p[0],p[1],p[2]), R=Math.hypot(e[0],e[1],e[2]);
+  const i=Math.acos(clamp((r*r+delta*delta-R*R)/(2*r*delta),-1,1))*R2D;
+  const elong=Math.acos(clamp((delta*delta+R*R-r*r)/(2*delta*R),-1,1))*R2D;
+  const lonP=Math.atan2(g[1],g[0])*R2D, lonS=Math.atan2(-e[1],-e[0])*R2D;
+  return {ra:mod(Math.atan2(ye,xe)*R2D,360), dec:Math.asin(ze/delta)*R2D, delta, r, i, elong,
+          east:mod(lonP-lonS,360)<180, mag:planetMag(name,r,delta,i), ang:ANG1AU[name]/delta};
+}
+
+/* ================= カタログ ================= */
+const parseRA=s=>{const [h,m]=s.trim().split(/\s+/).map(Number);return (h+m/60)*15;};
+const parseDec=s=>{const t=s.trim();const sg=t[0]==='-'?-1:1;const [d,m]=t.replace(/^[+-]/,'').split(/\s+/).map(Number);return sg*(d+m/60);};
+const STARS=[]; const STAR_BY={};
+function S(id,name,con,ra,dec,mag,col){const o={kind:'star',id:'s:'+id,key:id,name,con,ra:parseRA(ra),dec:parseDec(dec),mag,col:col||'#ffffff'};STARS.push(o);STAR_BY[id]=o;}
+S('sirius','シリウス','おおいぬ','06 45.1','-16 43',-1.46,'#cfe0ff');
+S('arcturus','アークトゥルス','うしかい','14 15.7','+19 11',-0.05,'#ffc58a');
+S('vega','ベガ','こと','18 36.9','+38 47',0.03,'#d8e4ff');
+S('capella','カペラ','ぎょしゃ','05 16.7','+46 00',0.08,'#fff0c0');
+S('rigel','リゲル','オリオン','05 14.5','-08 12',0.13,'#bcd2ff');
+S('procyon','プロキオン','こいぬ','07 39.3','+05 14',0.34,'#fff4dc');
+S('betelgeuse','ベテルギウス','オリオン','05 55.2','+07 24',0.5,'#ffb27a');
+S('altair','アルタイル','わし','19 50.8','+08 52',0.77,'#ffffff');
+S('aldebaran','アルデバラン','おうし','04 35.9','+16 31',0.85,'#ffb98a');
+S('antares','アンタレス','さそり','16 29.4','-26 26',1.06,'#ff9a7a');
+S('spica','スピカ','おとめ','13 25.2','-11 10',0.97,'#c4d8ff');
+S('pollux','ポルックス','ふたご','07 45.3','+28 02',1.14,'#ffd9a8');
+S('fomalhaut','フォーマルハウト','みなみのうお','22 57.7','-29 37',1.16);
+S('deneb','デネブ','はくちょう','20 41.4','+45 17',1.25);
+S('regulus','レグルス','しし','10 08.4','+11 58',1.35,'#c9dcff');
+S('castor','カストル','ふたご','07 34.6','+31 53',1.58);
+S('bellatrix','ベラトリックス','オリオン','05 25.1','+06 21',1.64,'#c4d8ff');
+S('elnath','エルナト','おうし','05 26.3','+28 36',1.65);
+S('alnilam','アルニラム','オリオン','05 36.2','-01 12',1.69,'#c4d8ff');
+S('alnitak','アルニタク','オリオン','05 40.8','-01 57',1.77,'#c4d8ff');
+S('mintaka','ミンタカ','オリオン','05 32.0','-00 18',2.23,'#c4d8ff');
+S('saiph','サイフ','オリオン','05 47.8','-09 40',2.06,'#c4d8ff');
+S('meissa','メイサ','オリオン','05 35.1','+09 56',3.5);
+S('dubhe','ドゥーベ','おおぐま','11 03.7','+61 45',1.79,'#ffd9a8');
+S('merak','メラク','おおぐま','11 01.8','+56 23',2.37);
+S('phecda','フェクダ','おおぐま','11 54.0','+53 41',2.44);
+S('megrez','メグレズ','おおぐま','12 15.4','+57 02',3.31);
+S('alioth','アリオト','おおぐま','12 54.0','+55 58',1.77);
+S('mizar','ミザール','おおぐま','13 23.9','+54 56',2.04);
+S('alkaid','アルカイド','おおぐま','13 47.5','+49 19',1.86);
+S('polaris','ポラリス（北極星）','こぐま','02 31.8','+89 16',1.98,'#fff4dc');
+S('kochab','コカブ','こぐま','14 50.7','+74 09',2.08,'#ffd9a8');
+S('pherkad','ペルカド','こぐま','15 20.7','+71 50',3.0);
+S('yildun','イルドゥン','こぐま','17 32.2','+86 35',4.35);
+S('epsumi','ε UMi','こぐま','16 45.9','+82 02',4.2);
+S('zetumi','ζ UMi','こぐま','15 44.1','+77 47',4.3);
+S('etaumi','η UMi','こぐま','16 17.5','+75 45',5.0);
+S('hamal','ハマル','おひつじ','02 07.2','+23 28',2.0,'#ffd9a8');
+S('sheratan','シェラタン','おひつじ','01 54.6','+20 48',2.64);
+S('mirfak','ミルファク','ペルセウス','03 24.3','+49 52',1.79);
+S('algol','アルゴル','ペルセウス','03 08.2','+40 57',2.1);
+S('atik','アティク','ペルセウス','03 54.1','+31 53',2.85);
+S('gamper','γ Per','ペルセウス','03 04.8','+53 30',2.9);
+S('delper','δ Per','ペルセウス','03 42.9','+47 47',3.0);
+S('epsper','ε Per','ペルセウス','03 57.9','+40 01',2.9);
+S('alpheratz','アルフェラッツ','アンドロメダ','00 08.4','+29 05',2.06);
+S('mirach','ミラク','アンドロメダ','01 09.7','+35 37',2.05,'#ffb98a');
+S('almach','アルマク','アンドロメダ','02 03.9','+42 20',2.26,'#ffd9a8');
+S('schedar','シェダル','カシオペヤ','00 40.5','+56 32',2.23,'#ffd9a8');
+S('caph','カフ','カシオペヤ','00 09.2','+59 09',2.27);
+S('gamcas','ツィー（γ Cas）','カシオペヤ','00 56.7','+60 43',2.47);
+S('ruchbah','ルクバー','カシオペヤ','01 25.8','+60 14',2.68);
+S('segin','セギン','カシオペヤ','01 54.4','+63 40',3.4);
+S('alderamin','アルデラミン','ケフェウス','21 18.6','+62 35',2.45);
+S('menkar','メンカル','くじら','03 02.3','+04 05',2.53,'#ff9a7a');
+S('diphda','ディフダ','くじら','00 43.6','-17 59',2.04,'#ffd9a8');
+S('markab','マルカブ','ペガスス','23 04.8','+15 12',2.49);
+S('scheat','シェアト','ペガスス','23 03.8','+28 05',2.42,'#ff9a7a');
+S('algenib','アルゲニブ','ペガスス','00 13.2','+15 11',2.83);
+S('enif','エニフ','ペガスス','21 44.2','+09 52',2.39,'#ffb98a');
+S('sadr','サドル','はくちょう','20 22.2','+40 16',2.23,'#fff4dc');
+S('albireo','アルビレオ','はくちょう','19 30.7','+27 58',3.1,'#ffd9a8');
+S('gienahcyg','ギェナー（ε Cyg）','はくちょう','20 46.2','+33 58',2.46,'#ffd9a8');
+S('delcyg','δ Cyg','はくちょう','19 45.0','+45 08',2.87);
+S('sheliak','シェリアク','こと','18 50.1','+33 22',3.5);
+S('sulafat','スラファト','こと','18 58.9','+32 41',3.25);
+S('tarazed','タラゼド','わし','19 46.3','+10 37',2.72,'#ffb98a');
+S('alshain','アルシャイン','わし','19 55.3','+06 24',3.71);
+S('rasalhague','ラスアルハゲ','へびつかい','17 34.9','+12 34',2.07);
+S('rasalgethi','ラスアルゲティ','ヘルクレス','17 14.6','+14 23',3.0,'#ffb98a');
+S('kornephoros','コルネフォロス','ヘルクレス','16 30.2','+21 29',2.8,'#ffd9a8');
+S('zetaher','ζ Her','ヘルクレス','16 41.3','+31 36',2.8);
+S('etaher','η Her','ヘルクレス','16 42.9','+38 55',3.5);
+S('piher','π Her','ヘルクレス','17 15.0','+36 49',3.16);
+S('epsher','ε Her','ヘルクレス','17 00.3','+30 56',3.9);
+S('eltanin','エルタニン','りゅう','17 56.6','+51 29',2.23,'#ffd9a8');
+S('alphecca','アルフェッカ','かんむり','15 34.7','+26 43',2.23);
+S('nusakan','ヌサカン','かんむり','15 27.8','+29 06',3.7);
+S('gamcrb','γ CrB','かんむり','15 42.7','+26 18',3.8);
+S('delcrb','δ CrB','かんむり','15 49.6','+26 04',4.6);
+S('epscrb','ε CrB','かんむり','15 57.6','+26 53',4.15);
+S('izar','イザール','うしかい','14 45.0','+27 04',2.37,'#ffd9a8');
+S('muphrid','ムフリッド','うしかい','13 54.7','+18 24',2.68);
+S('seginus','セギヌス','うしかい','14 32.1','+38 18',3.0);
+S('nekkar','ネッカル','うしかい','15 01.9','+40 23',3.5);
+S('denebola','デネボラ','しし','11 49.1','+14 34',2.14);
+S('algieba','アルギエバ','しし','10 20.0','+19 50',2.28,'#ffd9a8');
+S('zosma','ゾスマ','しし','11 14.1','+20 31',2.56);
+S('chertan','チェルタン','しし','11 14.1','+15 26',3.3);
+S('etaleo','η Leo','しし','10 07.3','+16 46',3.5);
+S('adhafera','アドヘラ','しし','10 16.7','+23 25',3.4);
+S('rasalas','ラスアラス','しし','09 53.5','+26 00',3.88);
+S('alphard','アルファルド','うみへび','09 27.6','-08 39',1.98,'#ffb98a');
+S('vindemiatrix','ビンデミアトリックス','おとめ','13 02.2','+10 57',2.83,'#ffd9a8');
+S('porrima','ポリマ','おとめ','12 41.7','-01 27',2.74);
+S('zavijava','ザヴィヤヴァ','おとめ','11 50.7','+01 46',3.6);
+S('heze','ヘゼ','おとめ','13 34.7','-00 36',3.37);
+S('gienahcrv','ギェナー（γ Crv）','からす','12 16.0','-17 33',2.59);
+S('algorab','アルゴラブ','からす','12 29.9','-16 31',2.95);
+S('kraz','クラズ','からす','12 34.4','-23 24',2.65,'#ffd9a8');
+S('minkar','ミンカル','からす','12 10.1','-22 37',3.0,'#ffb98a');
+S('zubenelgenubi','ズベンエルゲヌビ','てんびん','14 50.9','-16 02',2.75);
+S('zubeneschamali','ズベンエスカマリ','てんびん','15 17.0','-09 23',2.61);
+S('dschubba','ジュバ','さそり','16 00.3','-22 37',2.3);
+S('graffias','アクラブ','さそり','16 05.4','-19 48',2.6);
+S('shaula','シャウラ','さそり','17 33.6','-37 06',1.63,'#c4d8ff');
+S('lesath','レサト','さそり','17 30.8','-37 18',2.7);
+S('sargas','サルガス','さそり','17 37.3','-43 00',1.87);
+S('epssco','ε Sco','さそり','16 50.2','-34 17',2.3,'#ffd9a8');
+S('kausaus','カウス・アウストラリス','いて','18 24.2','-34 23',1.85,'#c4d8ff');
+S('kausmed','カウス・メディア','いて','18 21.0','-29 50',2.7,'#ffd9a8');
+S('kausbor','カウス・ボレアリス','いて','18 28.0','-25 25',2.8,'#ffd9a8');
+S('nunki','ヌンキ','いて','18 55.3','-26 18',2.05,'#c4d8ff');
+S('ascella','アスケラ','いて','19 02.6','-29 53',2.6);
+S('tausgr','τ Sgr','いて','19 06.9','-27 40',3.3,'#ffd9a8');
+S('phisgr','φ Sgr','いて','18 45.7','-26 59',3.17,'#c4d8ff');
+S('alnasl','γ Sgr','いて','18 20.0','-30 25',2.98,'#ffd9a8');
+S('dabih','ダビー','やぎ','20 21.0','-14 47',3.08);
+S('denebalgedi','デネブ・アルゲディ','やぎ','21 47.0','-16 08',2.87);
+S('sadalsuud','サダルスウド','みずがめ','21 31.6','-05 34',2.9);
+S('sadalmelik','サダルメリク','みずがめ','22 05.8','-00 19',2.96,'#ffd9a8');
+S('mirzam','ミルザム','おおいぬ','06 22.7','-17 57',1.98,'#c4d8ff');
+S('wezen','ウェゼン','おおいぬ','07 08.4','-26 24',1.84,'#fff0c0');
+S('adhara','アダーラ','おおいぬ','06 58.6','-28 58',1.5,'#bcd2ff');
+S('aludra','アルドラ','おおいぬ','07 24.1','-29 18',2.45,'#bcd2ff');
+S('gomeisa','ゴメイサ','こいぬ','07 27.2','+08 17',2.9);
+S('alhena','アルヘナ','ふたご','06 37.7','+16 24',1.93);
+S('tejat','テジャト','ふたご','06 22.9','+22 30',2.9,'#ffb98a');
+S('mebsuta','メブスタ','ふたご','06 43.9','+25 08',3.06,'#fff0c0');
+S('wasat','ワサト','ふたご','07 20.1','+21 59',3.5);
+S('zetatau','ζ Tau','おうし','05 37.6','+21 09',3.0,'#c4d8ff');
+S('menkalinan','メンカリナン','ぎょしゃ','06 00.3','+44 57',1.9);
+S('hassaleh','ハッサレー','ぎょしゃ','04 56.9','+33 10',2.7,'#ffb98a');
+S('thetaaur','θ Aur','ぎょしゃ','05 59.7','+37 13',2.6);
+S('alcyone','アルキオネ（すばる）','おうし','03 47.0','+24 07',2.87,'#bcd2ff');
+
+const CONS={
+ 'オリオン座':[['betelgeuse','bellatrix'],['betelgeuse','alnitak'],['bellatrix','mintaka'],['mintaka','alnilam'],['alnilam','alnitak'],['alnitak','saiph'],['mintaka','rigel'],['meissa','betelgeuse'],['meissa','bellatrix']],
+ 'おおぐま座':[['dubhe','merak'],['merak','phecda'],['phecda','megrez'],['megrez','dubhe'],['megrez','alioth'],['alioth','mizar'],['mizar','alkaid']],
+ 'こぐま座':[['polaris','yildun'],['yildun','epsumi'],['epsumi','zetumi'],['zetumi','etaumi'],['etaumi','pherkad'],['pherkad','kochab'],['kochab','zetumi']],
+ 'カシオペヤ座':[['caph','schedar'],['schedar','gamcas'],['gamcas','ruchbah'],['ruchbah','segin']],
+ 'はくちょう座':[['deneb','sadr'],['sadr','albireo'],['delcyg','sadr'],['sadr','gienahcyg']],
+ 'こと座':[['vega','sheliak'],['sheliak','sulafat'],['sulafat','vega']],
+ 'わし座':[['tarazed','altair'],['altair','alshain']],
+ 'さそり座':[['graffias','dschubba'],['dschubba','antares'],['antares','epssco'],['epssco','sargas'],['sargas','shaula'],['shaula','lesath']],
+ 'いて座':[['kausbor','kausmed'],['kausmed','kausaus'],['kausaus','ascella'],['ascella','tausgr'],['tausgr','nunki'],['nunki','phisgr'],['phisgr','kausbor'],['kausmed','alnasl']],
+ 'しし座':[['regulus','chertan'],['chertan','denebola'],['denebola','zosma'],['zosma','algieba'],['algieba','etaleo'],['etaleo','regulus'],['algieba','adhafera'],['adhafera','rasalas']],
+ 'ふたご座':[['castor','mebsuta'],['mebsuta','tejat'],['pollux','wasat'],['wasat','alhena']],
+ 'おうし座':[['aldebaran','elnath'],['aldebaran','zetatau']],
+ 'ぎょしゃ座':[['capella','menkalinan'],['menkalinan','thetaaur'],['thetaaur','elnath'],['elnath','hassaleh'],['hassaleh','capella']],
+ 'おおいぬ座':[['sirius','mirzam'],['sirius','wezen'],['wezen','aludra'],['wezen','adhara']],
+ 'ペガスス座':[['markab','scheat'],['scheat','alpheratz'],['alpheratz','algenib'],['algenib','markab']],
+ 'アンドロメダ座':[['alpheratz','mirach'],['mirach','almach']],
+ 'ペルセウス座':[['gamper','mirfak'],['mirfak','delper'],['delper','epsper'],['epsper','atik'],['mirfak','algol']],
+ 'うしかい座':[['arcturus','muphrid'],['arcturus','izar'],['izar','seginus'],['seginus','nekkar']],
+ 'かんむり座':[['nusakan','alphecca'],['alphecca','gamcrb'],['gamcrb','delcrb'],['delcrb','epscrb']],
+ 'ヘルクレス座':[['zetaher','etaher'],['etaher','piher'],['piher','epsher'],['epsher','zetaher'],['zetaher','kornephoros']],
+ 'おとめ座':[['zavijava','porrima'],['porrima','vindemiatrix'],['porrima','heze'],['heze','spica']],
+ 'からす座':[['gienahcrv','algorab'],['algorab','kraz'],['kraz','minkar'],['minkar','gienahcrv']],
+ 'てんびん座':[['zubenelgenubi','zubeneschamali']]
+};
+const CON_CENTER={};
+for(const k in CONS){let x=0,y=0,z=0,n=0;const seen=new Set();
+  for(const [a,b] of CONS[k]){for(const id of [a,b]){if(seen.has(id))continue;seen.add(id);const s=STAR_BY[id];
+    x+=cos(s.dec*D2R)*cos(s.ra*D2R);y+=cos(s.dec*D2R)*sin(s.ra*D2R);z+=sin(s.dec*D2R);n++;}}
+  CON_CENTER[k]={ra:mod(Math.atan2(y,x)*R2D,360),dec:Math.asin(z/Math.hypot(x,y,z))*R2D};}
+
+const TYPE_JA={N:'星雲',G:'球状星団',O:'散開星団',X:'銀河',P:'惑星状星雲',S:'超新星残骸',D:'二重星'};
+const KFACT={O:.35,G:.5,P:.5,N:.55,X:.9,S:.9,D:0};
+const DSOS=[];
+function Dd(id,name,type,con,ra,dec,mag,maj,min,note){DSOS.push({kind:'dso',id:'d:'+id,key:id,name:name,type,con,ra:parseRA(ra),dec:parseDec(dec),mag,maj,min,note});}
+Dd('M42','オリオン大星雲','N','オリオン','05 35.3','-05 23',4.0,65,60,'中心の四重星トラペジウムと広がる淡い翼。都心でも見える代表格。');
+Dd('M45','すばる（プレアデス）','O','おうし','03 47.0','+24 07',1.6,110,110,'肉眼でも見える。双眼鏡や最低倍率で青白い星の群れ。');
+Dd('M44','プレセペ星団','O','かに','08 40.1','+19 59',3.1,95,95,'双眼鏡向き。星が散らばる大きな散開星団。');
+Dd('NGC869','ペルセウス座二重星団','O','ペルセウス','02 20.7','+57 09',3.7,60,60,'2つの星団が並ぶ。都心でも見やすく低倍率で。');
+Dd('M31','アンドロメダ銀河','X','アンドロメダ','00 42.7','+41 16',3.4,190,60,'都心では中心核の楕円だけ。暗い空では大きく広がる。');
+Dd('M33','さんかく座銀河','X','さんかく','01 33.9','+30 39',5.7,70,40,'面積が広く淡い。都心ではほぼ無理。');
+Dd('M34','M34','O','ペルセウス','02 42.0','+42 47',5.2,35,35,'明るい星が散らばる散開星団。低倍率で。');
+Dd('M1','かに星雲','S','おうし','05 34.5','+22 01',8.4,6,4,'超新星残骸。淡い楕円の染み。');
+Dd('M35','M35','O','ふたご','06 09.0','+24 21',5.3,28,28,'ふたご座の大型散開星団。');
+Dd('M36','M36','O','ぎょしゃ','05 36.1','+34 08',6.0,12,12,'ぎょしゃ座の散開星団の一つ。');
+Dd('M37','M37','O','ぎょしゃ','05 52.4','+32 33',5.6,24,24,'細かい星が砂粒のように見える。');
+Dd('M38','M38','O','ぎょしゃ','05 28.7','+35 51',6.4,21,21,'十字形に星が並ぶ。');
+Dd('M78','M78','N','オリオン','05 46.7','+00 03',8.3,8,6,'反射星雲。都心では困難。');
+Dd('M79','M79','G','うさぎ','05 24.5','-24 33',7.7,9,9,'冬の数少ない球状星団。');
+Dd('M41','M41','O','おおいぬ','06 46.0','-20 44',4.5,38,38,'シリウスの南。明るい散開星団。');
+Dd('M50','M50','O','いっかくじゅう','07 03.2','-08 23',5.9,16,16,'ハート形と言われる散開星団。');
+Dd('M47','M47','O','とも','07 36.6','-14 30',4.4,30,30,'明るくまばらな散開星団。');
+Dd('M46','M46','O','とも','07 41.8','-14 49',6.1,27,27,'M47の隣。星が細かく密集。');
+Dd('M93','M93','O','とも','07 44.6','-23 52',6.2,22,22,'南寄りで低め。');
+Dd('M67','M67','O','かに','08 51.4','+11 49',6.9,30,30,'とても古い散開星団。');
+Dd('M81','ボーデ銀河','X','おおぐま','09 55.6','+69 04',6.9,21,10,'M82と同一視野。都心では淡い。');
+Dd('M82','葉巻銀河','X','おおぐま','09 55.8','+69 41',8.4,11,4.5,'細長い銀河。M81の隣。');
+Dd('M65','M65','X','しし','11 18.9','+13 05',9.3,9,2.5,'しし座トリオの一つ。');
+Dd('M66','M66','X','しし','11 20.3','+12 59',8.9,9,4,'しし座トリオの一つ。');
+Dd('M97','ふくろう星雲','P','おおぐま','11 14.8','+55 01',9.9,3.4,3.3,'淡い。大口径と暗い空向き。');
+Dd('M104','ソンブレロ銀河','X','おとめ','12 40.0','-11 37',8.0,9,4,'横から見た銀河で暗帯が目印。');
+Dd('M87','M87','X','おとめ','12 30.8','+12 23',8.6,7,7,'おとめ座銀河団の巨大楕円銀河。');
+Dd('M49','M49','X','おとめ','12 29.8','+08 00',8.4,10,8,'明るい楕円銀河。');
+Dd('M64','黒眼銀河','X','かみのけ','12 56.7','+21 41',8.5,10,5,'暗黒帯が目のように見える。');
+Dd('M94','M94','X','りょうけん','12 50.9','+41 07',8.2,11,9,'明るい中心核を持つ銀河。');
+Dd('M63','ひまわり銀河','X','りょうけん','13 15.8','+42 02',8.6,12,7,'中心核が明るい銀河。');
+Dd('M51','子持ち銀河','X','りょうけん','13 29.9','+47 12',8.4,11,7,'渦巻き銀河。都心では淡い。');
+Dd('M106','M106','X','りょうけん','12 19.0','+47 18',8.4,19,8,'細長い明るい銀河。');
+Dd('M101','回転花火銀河','X','おおぐま','14 03.2','+54 21',7.9,29,27,'面積が広く淡い。暗い空で。');
+Dd('M3','M3','G','りょうけん','13 42.2','+28 23',6.2,18,18,'北天屈指の大型球状星団。');
+Dd('M53','M53','G','かみのけ','13 12.9','+18 10',7.6,13,13,'小ぶりで明るい球状星団。');
+Dd('M5','M5','G','へび','15 18.6','+02 05',5.6,23,23,'明るい球状星団。');
+Dd('M13','ヘルクレス座大球状星団','G','ヘルクレス','16 41.7','+36 28',5.8,20,20,'北天の代表的な球状星団。都心でも丸いぼんやりした光。');
+Dd('M92','M92','G','ヘルクレス','17 17.1','+43 08',6.4,14,14,'M13より小さいが密集。');
+Dd('M12','M12','G','へびつかい','16 47.2','-01 57',6.7,16,16,'球状星団。');
+Dd('M10','M10','G','へびつかい','16 57.1','-04 06',6.6,20,20,'M12の近く。');
+Dd('M14','M14','G','へびつかい','17 37.6','-03 15',7.6,12,12,'球状星団。');
+Dd('M107','M107','G','へびつかい','16 32.5','-13 03',7.9,13,13,'淡い球状星団。');
+Dd('M4','M4','G','さそり','16 23.6','-26 32',5.6,36,36,'アンタレスのすぐ西。');
+Dd('M80','M80','G','さそり','16 17.0','-22 59',7.3,10,10,'アンタレスの近くで密集。');
+Dd('M19','M19','G','へびつかい','17 02.6','-26 16',6.8,17,17,'やや扁平な球状星団。');
+Dd('M62','M62','G','へびつかい','17 01.2','-30 07',6.5,15,15,'南寄りで低め。');
+Dd('M9','M9','G','へびつかい','17 19.2','-18 31',7.7,12,12,'小さな球状星団。');
+Dd('M6','蝶々星団','O','さそり','17 40.1','-32 13',4.2,25,25,'南低空。条件が良い夜に。');
+Dd('M7','プトレマイオス星団','O','さそり','17 53.9','-34 47',3.3,80,80,'南低空の大きな星団。');
+Dd('M8','干潟星雲','N','いて','18 03.8','-24 23',6.0,90,40,'天の川の星雲。都心では困難。');
+Dd('M20','三裂星雲','N','いて','18 02.6','-23 02',6.3,28,28,'暗い空向き。');
+Dd('M21','M21','O','いて','18 04.6','-22 30',5.9,13,13,'M20の近く。');
+Dd('M22','M22','G','いて','18 36.4','-23 54',5.1,32,32,'いて座の大型球状星団。南の低空。');
+Dd('M24','いて座スタークラウド','O','いて','18 16.9','-18 33',4.6,90,90,'天の川の濃い部分。双眼鏡で。');
+Dd('M17','オメガ星雲','N','いて','18 20.8','-16 11',6.0,11,11,'白鳥のような形。');
+Dd('M16','わし星雲','N','へび','18 18.8','-13 47',6.0,7,7,'散開星団を含む星雲。');
+Dd('M11','野鴨星団','O','たて','18 51.1','-06 16',6.3,14,14,'小さく密な散開星団。');
+Dd('M55','M55','G','いて','19 40.0','-30 58',6.3,19,19,'南低空の球状星団。');
+Dd('M57','環状星雲（リング星雲）','P','こと','18 53.6','+33 02',8.8,1.4,1.0,'小さいが明るい。倍率を上げて見るドーナツ状。');
+Dd('M27','あれい状星雲','P','こぎつね','19 59.6','+22 43',7.4,8,5.6,'惑星状星雲で最も見やすい部類。');
+Dd('M56','M56','G','こと','19 16.6','+30 11',8.3,7,7,'小さな球状星団。');
+Dd('M71','M71','G','や','19 53.8','+18 47',8.2,7,7,'ゆるい球状星団。');
+Dd('M29','M29','O','はくちょう','20 23.9','+38 32',6.6,7,7,'サドルの近くの小星団。');
+Dd('M39','M39','O','はくちょう','21 32.2','+48 26',4.6,32,32,'双眼鏡向きの散開星団。');
+Dd('M15','M15','G','ペガスス','21 30.0','+12 10',6.2,18,18,'核が非常に密な球状星団。');
+Dd('M2','M2','G','みずがめ','21 33.5','-00 49',6.5,16,16,'明るい球状星団。');
+Dd('M52','M52','O','カシオペヤ','23 24.2','+61 36',6.9,13,13,'カシオペヤ座の散開星団。');
+Dd('M103','M103','O','カシオペヤ','01 33.2','+60 42',7.4,6,6,'小さな三角形の星団。');
+Dd('Albireo','アルビレオ','D','はくちょう','19 30.7','+27 58',3.1,.1,.1,'金色と青の美しい二重星。低倍率で分離できる。');
+Dd('Mizar','ミザールとアルコル','D','おおぐま','13 23.9','+54 56',2.0,.1,.1,'肉眼でも2星。望遠鏡ではミザール自体も二重星。');
+Dd('Almach','アルマク','D','アンドロメダ','02 03.9','+42 20',2.3,.1,.1,'橙と青緑の二重星。');
+Dd('Algieba','アルギエバ','D','しし','10 20.0','+19 50',2.3,.1,.1,'金色の近接二重星（約4″）。');
+Dd('RasalgethiD','ラスアルゲティ','D','ヘルクレス','17 14.6','+14 23',3.0,.1,.1,'橙と青緑の二重星。');
+Dd('EpsLyr','ε Lyr（ダブルダブル）','D','こと','18 44.3','+39 40',4.7,.1,.1,'高倍率で4重星に分かれる。');
+Dd('Polaris','北極星','D','こぐま','02 31.8','+89 16',2.0,.1,.1,'小口径でも伴星が見える二重星。');
+DSOS.forEach(o=>{o.area=Math.PI/4*o.maj*o.min;});
+
+const PL=[
+ {id:'mercury',name:'水星',col:'#c8c8c8',note:'太陽に近く、日没後・日の出前の低空だけ。条件の良い日に。'},
+ {id:'venus',name:'金星',col:'#fff3c4',note:'非常に明るい。望遠鏡で月のような満ち欠けが見える。'},
+ {id:'mars',name:'火星',col:'#ff7b5a',note:'赤い点。接近時以外は模様が見えにくい。'},
+ {id:'jupiter',name:'木星',col:'#ffd9a0',note:'縞模様と4つのガリレオ衛星（口径60mmでも）。'},
+ {id:'saturn',name:'土星',col:'#e8d28a',note:'環が見える（口径50mm〜、倍率50倍以上）。'},
+ {id:'uranus',name:'天王星',col:'#8fe3e8',note:'双眼鏡・望遠鏡で青緑の点。星図で位置確認を。'},
+ {id:'neptune',name:'海王星',col:'#7aa2ff',note:'望遠鏡で青い点（口径80mm以上）。'}
+];
+
+/* ================= 全体計算 ================= */
+function lerpTable(x,tab){
+  if(x>=tab[0][0])return tab[0][1];
+  for(let i=1;i<tab.length;i++){if(x>=tab[i][0]){const [x0,y0]=tab[i-1],[x1,y1]=tab[i];return y0+(y1-y0)*(x-x0)/(x1-x0);}}
+  return tab[tab.length-1][1];
+}
+const TWTAB=[[2,9],[0,8],[-6,5],[-12,2.2],[-18,0]];
+
+function bodyAlt(id,ms){
+  const jd=jdOf(ms), d=jd-2451545, T=d/36525, gst=gmst(jd);
+  if(id==='sun'){const s=sunEq(d);return altaz(s.ra,s.dec,gst,state.lat,state.lon).alt;}
+  if(id==='moon'){const m=moonEq(d);const h=altaz(m.ra,m.dec,gst,state.lat,state.lon);return h.alt-Math.asin(6378.14/m.dist)*R2D*cos(h.alt*D2R);}
+  const g=planetGeo(id,T);const q=precessP(g.ra,g.dec,precParams(T));return altaz(q[0],q[1],gst,state.lat,state.lon).alt;
+}
+function events(id,t0,t1,h0){
+  const step=5*60000;let prev=bodyAlt(id,t0)-h0;const rises=[],sets=[];let best={alt:-99,ms:t0};
+  for(let t=t0+step;t<=t1;t+=step){
+    const a=bodyAlt(id,t);const v=a-h0;
+    if(a>best.alt)best={alt:a,ms:t};
+    if(prev<0&&v>=0)rises.push(t-step+step*(-prev)/(v-prev));
+    if(prev>=0&&v<0)sets.push(t-step+step*prev/(prev-v));
+    prev=v;
+  }
+  return {rises,sets,transit:best};
+}
+function windowFor(ms){
+  const j=ms+JST;let day=Math.floor(j/86400000);const hr=(j%86400000)/3600000;if(hr<12)day-=1;
+  const t0=day*86400000+12*3600000-JST;return {t0,t1:t0+86400000,day};
+}
+
+function compute(ms){
+  const jd=jdOf(ms), d=jd-2451545, T=d/36525, gst=gmst(jd), P=precParams(T);
+  const lat=state.lat, lon=state.lon;
+  const se=sunEq(d), sh=altaz(se.ra,se.dec,gst,lat,lon);
+  const sun={kind:'sun',id:'sun',name:'太陽',alt:sh.alt,az:sh.az,mag:-26.7,ra:se.ra,dec:se.dec};
+  const me=moonEq(d), mh=altaz(me.ra,me.dec,gst,lat,lon);
+  const par=Math.asin(6378.14/me.dist)*R2D;
+  const elong=angSepEq(se.ra,se.dec,me.ra,me.dec);
+  const illum=(1-cos(elong*D2R))/2, ph=mod(me.lon-se.lon,360);
+  const pa=180-elong;
+  const moon={kind:'moon',id:'moon',name:'月',alt:mh.alt-par*cos(mh.alt*D2R),az:mh.az,mag:-12.73+0.026*pa+4e-9*Math.pow(pa,4),
+    ra:me.ra,dec:me.dec,illum,waxing:ph<180,age:ph/360*29.530589,ph,dist:me.dist,ang:0.5181*384400/me.dist,
+    phase:['新月','三日月（夕方の細い月）','上弦の月','満ちていく月','満月','欠けていく月','下弦の月','明け方の細い月'][Math.floor(mod(ph+22.5,360)/45)]};
+  const planets=PL.map(p=>{
+    const g=planetGeo(p.id,T), q=precessP(g.ra,g.dec,P), h=altaz(q[0],q[1],gst,lat,lon);
+    return {kind:'planet',id:'p:'+p.id,key:p.id,name:p.name,col:p.col,note:p.note,alt:h.alt,az:h.az,mag:g.mag,elong:g.elong,i:g.i,delta:g.delta,ang:g.ang,east:g.east,ra:q[0],dec:q[1]};
+  });
+  const twPen=lerpTable(sun.alt,TWTAB);
+  const nelmSky=state.sky-twPen;
+  const moonPen=sep=>{
+    if(moon.alt<=0)return 0;
+    const f=clamp(sin(moon.alt*D2R)*1.5+0.1,0,1), sf=0.5+0.5*clamp(1-sep/100,0,1);
+    return 2.4*moon.illum*f*sf*(state.sky<4.5?0.7:1);
+  };
+  const nelm=nelmSky-moonPen(90);
+  const gain=state.aperture>0?5*Math.log10(state.aperture/7):0;
+  const stars=STARS.map(s=>{
+    const q=precessP(s.ra,s.dec,P), h=altaz(q[0],q[1],gst,lat,lon);
+    const o=Object.assign({},s,{alt:h.alt,az:h.az});
+    o.vis=s.mag<=nelmSky-moonPen(angSepAltAz(h.alt,h.az,moon.alt,moon.az));
+    return o;
+  });
+  const dsos=DSOS.map(s=>{
+    const q=precessP(s.ra,s.dec,P), h=altaz(q[0],q[1],gst,lat,lon);
+    const o=Object.assign({},s,{alt:h.alt,az:h.az});
+    const sep=angSepAltAz(h.alt,h.az,moon.alt,moon.az);
+    const eff=s.mag+KFACT[s.type]*2.5*Math.log10(Math.max(1,s.area/10));
+    const ext=h.alt<12?2.0:h.alt<20?1.0:h.alt<30?0.5:h.alt<45?0.2:0;
+    const lim=nelmSky-moonPen(sep)+gain-ext;
+    o.margin=lim-eff;o.sep=sep;
+    o.rate=h.alt<5?'d':o.margin>=2.5?'a':o.margin>=1?'b':o.margin>=0?'c':'d';
+    return o;
+  });
+  const w=windowFor(ms);
+  const ev={};
+  for(const b of [sun,moon,...planets]){ev[b.id]=events(b.id==='sun'||b.id==='moon'?b.id:b.key,w.t0,w.t1,b.id==='sun'||b.id==='moon'?-0.83:-0.57);}
+  const sunTw={dusk:events('sun',w.t0,w.t1,-0.83),astro:events('sun',w.t0,w.t1,-18)};
+  return {ms,sun,moon,planets,nelmSky,nelm,gain,stars,dsos,win:w,ev,sunTw,moonPen};
+}
+
+/* ================= 描画 ================= */
+const cv=$('sky'), cx=cv.getContext('2d');
+let W=0,H=0,dpr=1,SKY=null,hits=[];
+const sens={on:false,ok:false,north:false,raw:null,absSeen:false};
+const DECL=-7.7; // 東京の磁気偏角（西偏）
+
+function resize(){
+  const box=cv.parentElement;dpr=window.devicePixelRatio||1;W=box.clientWidth;
+  H=state.mode==='sky'?W:(W>700?Math.round(W*0.7):Math.round(Math.min(window.innerHeight*0.78,W*1.35)));
+  cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);draw();
+}
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];};
+function applyR(v,a,b,g){
+  const [x,y,z]=v;
+  const x1=cos(g)*x+sin(g)*z, y1=y, z1=-sin(g)*x+cos(g)*z;
+  const y2=cos(b)*y1-sin(b)*z1, z2=sin(b)*y1+cos(b)*z1;
+  return [cos(a)*x1-sin(a)*y2, sin(a)*x1+cos(a)*y2, z2];
+}
+const rotZ=(v,deg)=>{const t=deg*D2R;return [v[0]*cos(t)-v[1]*sin(t),v[0]*sin(t)+v[1]*cos(t),v[2]];};
+function lookBasis(){
+  if(sens.on&&sens.ok&&sens.raw){
+    const off=(sens.north?DECL:0)+state.offset;
+    let dir=norm(sens.raw.dir), right=norm(sens.raw.right);
+    right=norm(right.map((v,i)=>v-dot(right,dir)*dir[i]));
+    let up=cross(right,dir);
+    return {right:rotZ(right,-off),up:rotZ(up,-off),dir:rotZ(dir,-off)};
+  }
+  const az=state.yaw*D2R, alt=state.pitch*D2R;
+  const dir=[cos(alt)*sin(az),cos(alt)*cos(az),sin(alt)], right=[cos(az),-sin(az),0];
+  return {right,up:cross(right,dir),dir};
+}
+function skyColor(sunAlt){
+  const stops=[[10,[70,120,190]],[0,[50,80,140]],[-6,[22,34,78]],[-12,[10,16,44]],[-18,[4,7,20]]];
+  let c;if(sunAlt>=stops[0][0])c=stops[0][1];else if(sunAlt<=-18)c=stops[4][1];else{
+    for(let i=1;i<stops.length;i++){if(sunAlt>=stops[i][0]){const [x0,a]=stops[i-1],[x1,b]=stops[i];const f=(sunAlt-x0)/(x1-x0);c=a.map((v,k)=>v+(b[k]-v)*f);break;}}}
+  return 'rgb('+c.map(Math.round).join(',')+')';
+}
+const RATE_COL={a:'#5fd68a',b:'#8fd6ff',c:'#ffc15e',d:'#ff7b7b'};
+const RATE_TXT={a:'◎ 見やすい',b:'○ 見える',c:'△ 淡い・条件次第',d:'× 難しい'};
+
+function moonShape(c,x,y,r,illum,waxing){
+  c.save();c.translate(x,y);if(!waxing)c.scale(-1,1);
+  c.fillStyle='#262c40';c.beginPath();c.arc(0,0,r,0,2*PI);c.fill();
+  const k=1-2*illum;
+  c.fillStyle='#f6f1d6';c.beginPath();c.arc(0,0,r,-PI/2,PI/2,false);
+  if(k<0)c.ellipse(0,0,-k*r,r,0,PI/2,3*PI/2,false);else c.ellipse(0,0,k*r,r,0,PI/2,-PI/2,true);
+  c.fill();c.restore();
+}
+
+function draw(){
+  if(!SKY||!W)return;
+  const c=cx;c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);hits=[];
+  const look=state.mode==='look';
+  let proj,R=0,pxDeg=1;
+  const bas=look?lookBasis():null;
+  if(!look){
+    R=Math.min(W,H)/2-24;const X0=W/2,Y0=H/2;pxDeg=R/90;
+    proj=(alt,az)=>{if(alt<-0.5)return null;const r=R*(90-alt)/90;return [X0-r*sin(az*D2R),Y0-r*cos(az*D2R)];};
+    c.fillStyle='#02040a';c.fillRect(0,0,W,H);
+    c.fillStyle=skyColor(SKY.sun.alt);c.beginPath();c.arc(X0,Y0,R,0,2*PI);c.fill();
+  }else{
+    const f=(Math.max(W,H)/2)/Math.tan(state.fov*D2R/2);pxDeg=f*D2R*1.0;
+    proj=(alt,az)=>{
+      const a=alt*D2R,z=az*D2R;const p=[cos(a)*sin(z),cos(a)*cos(z),sin(a)];
+      const pz=dot(p,bas.dir);if(pz<=0.05)return null;
+      return [W/2+f*dot(p,bas.right)/pz,H/2-f*dot(p,bas.up)/pz];
+    };
+    c.fillStyle=skyColor(SKY.sun.alt);c.fillRect(0,0,W,H);
+  }
+  const onScreen=p=>p&&p[0]>-30&&p[0]<W+30&&p[1]>-30&&p[1]<H+30;
+  // grid
+  c.lineWidth=1;c.strokeStyle='rgba(120,150,220,.22)';c.fillStyle='rgba(160,185,240,.7)';c.font='11px sans-serif';
+  const polyline=(pts)=>{let on=false;c.beginPath();for(const p of pts){if(p){if(!on){c.moveTo(p[0],p[1]);on=true;}else c.lineTo(p[0],p[1]);}else on=false;}c.stroke();};
+  for(const alt of [0,30,60]){
+    const pts=[];for(let az=0;az<=360;az+=4)pts.push(proj(alt,az));
+    c.strokeStyle=alt===0?'rgba(150,180,255,.55)':'rgba(120,150,220,.2)';c.lineWidth=alt===0?1.5:1;polyline(pts);
+  }
+  c.lineWidth=1;c.strokeStyle='rgba(120,150,220,.15)';
+  if(!look){
+    for(let az=0;az<360;az+=45){const a=proj(0,az),b=proj(90,az);c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke();}
+    c.font='bold 14px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#9fc0ff';
+    [['北',0],['東',90],['南',180],['西',270]].forEach(([t,az])=>{const r=R+13;c.fillText(t,W/2-r*sin(az*D2R),H/2-r*cos(az*D2R));});
+    c.font='10px sans-serif';c.fillStyle='rgba(160,185,240,.6)';
+    c.fillText('30°',W/2+3,H/2-R*60/90+(-8));c.fillText('60°',W/2+3,H/2-R*30/90-8);
+  }else{
+    c.font='bold 14px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#9fc0ff';
+    for(let az=0;az<360;az+=45){const p=proj(1.5,az);if(onScreen(p)){c.fillText(['北','北東','東','南東','南','南西','西','北西'][az/45],p[0],p[1]-10);}}
+    for(let az=0;az<360;az+=15){for(const alt of [30,60]){const p=proj(alt,az);if(onScreen(p)&&az%45===0){c.font='10px sans-serif';c.fillStyle='rgba(160,185,240,.5)';c.fillText(alt+'°',p[0]+12,p[1]);}}}
+  }
+  c.textAlign='left';c.textBaseline='alphabetic';
+  // 星座線
+  const byKey={};for(const s of SKY.stars)byKey[s.key]=s;
+  if(state.showLines){
+    c.strokeStyle='rgba(110,150,230,.45)';c.lineWidth=1;
+    for(const k in CONS){c.beginPath();
+      for(const [a,b] of CONS[k]){const A=byKey[a],B=byKey[b];if(A.alt<0||B.alt<0)continue;const p=proj(A.alt,A.az),q=proj(B.alt,B.az);if(!p||!q)continue;c.moveTo(p[0],p[1]);c.lineTo(q[0],q[1]);}
+      c.stroke();}
+  }
+  // 星座名
+  if(state.showNames){
+    c.font='11px sans-serif';c.fillStyle='rgba(120,160,235,.75)';
+    for(const k in CONS){const cc=CON_CENTER[k];const q=precessP(cc.ra,cc.dec,precParams((jdOf(SKY.ms)-2451545)/36525));
+      const h=altaz(q[0],q[1],gmst(jdOf(SKY.ms)),state.lat,state.lon);if(h.alt<8)continue;const p=proj(h.alt,h.az);if(!onScreen(p))continue;c.fillText(k,p[0]-c.measureText(k).width/2,p[1]+16);}
+  }
+  // 星
+  const nameLimit=look&&state.fov<50?3.2:look&&state.fov<80?2.6:(look||W>600)?2.2:1.5;
+  c.font='11px sans-serif';
+  for(const s of SKY.stars){
+    if(s.alt<0)continue;const p=proj(s.alt,s.az);if(!onScreen(p))continue;
+    const r=clamp(0.9+0.55*(4.2-s.mag),0.9,5.2)*(look?clamp(state.fov<40?1.4:1,1,1.4):1);
+    c.globalAlpha=s.vis?1:0.4;c.fillStyle=s.col;c.beginPath();c.arc(p[0],p[1],r,0,2*PI);c.fill();c.globalAlpha=1;
+    hits.push({x:p[0],y:p[1],r:Math.max(r,10),o:s});
+    if(state.showNames&&s.mag<nameLimit){c.fillStyle=s.vis?'rgba(230,238,255,.9)':'rgba(190,205,240,.5)';c.fillText(s.name.replace(/（.*）/,''),p[0]+r+3,p[1]+4);}
+  }
+  // 淡い天体
+  if(state.showDSO){
+    for(const o of SKY.dsos){
+      if(o.alt<5||o.margin<0)continue;const p=proj(o.alt,o.az);if(!onScreen(p))continue;
+      c.strokeStyle=RATE_COL[o.rate];c.lineWidth=1.4;const s=5;
+      c.beginPath();
+      if(o.type==='G'){c.arc(p[0],p[1],s,0,2*PI);c.moveTo(p[0]-s,p[1]);c.lineTo(p[0]+s,p[1]);c.moveTo(p[0],p[1]-s);c.lineTo(p[0],p[1]+s);}
+      else if(o.type==='O'){c.arc(p[0],p[1],s,0,2*PI);c.setLineDash([2,2]);}
+      else if(o.type==='X'){c.ellipse(p[0],p[1],s+1,s-2,-0.5,0,2*PI);}
+      else if(o.type==='D'){c.moveTo(p[0]-s,p[1]);c.lineTo(p[0]-1,p[1]);c.moveTo(p[0]+1,p[1]);c.lineTo(p[0]+s,p[1]);}
+      else c.rect(p[0]-s,p[1]-s,2*s,2*s);
+      c.stroke();c.setLineDash([]);
+      hits.push({x:p[0],y:p[1],r:12,o});
+      if(o.rate==='a'||o.rate==='b'||look){c.fillStyle=RATE_COL[o.rate];c.fillText(o.key.replace(/^NGC/,'NGC '),p[0]+8,p[1]-6);}
+    }
+  }
+  // 惑星・月・太陽
+  for(const b of SKY.planets){
+    if(b.alt<-0.5)continue;const p=proj(b.alt,b.az);if(!onScreen(p))continue;
+    const r=clamp(3+0.5*(2-b.mag),3,7.5);
+    c.fillStyle=b.col;c.beginPath();c.arc(p[0],p[1],r,0,2*PI);c.fill();
+    c.strokeStyle='rgba(255,255,255,.7)';c.lineWidth=1;c.beginPath();c.arc(p[0],p[1],r+2.5,0,2*PI);c.stroke();
+    c.fillStyle=b.col;c.font='bold 12px sans-serif';c.fillText(b.name,p[0]+r+5,p[1]+4);
+    hits.push({x:p[0],y:p[1],r:14,o:b});
+  }
+  const m=SKY.moon;
+  if(m.alt>-0.5){const p=proj(m.alt,m.az);if(onScreen(p)){
+    const r=look?Math.max(10,m.ang/2*pxDeg):11;moonShape(c,p[0],p[1],r,m.illum,m.waxing);
+    c.fillStyle='#f6f1d6';c.font='bold 12px sans-serif';c.fillText('月',p[0]+r+4,p[1]+4);hits.push({x:p[0],y:p[1],r:r+6,o:m});}}
+  const su=SKY.sun;
+  if(su.alt>-1){const p=proj(su.alt,su.az);if(onScreen(p)){
+    const g=c.createRadialGradient(p[0],p[1],2,p[0],p[1],22);g.addColorStop(0,'rgba(255,230,120,1)');g.addColorStop(1,'rgba(255,200,60,0)');
+    c.fillStyle=g;c.beginPath();c.arc(p[0],p[1],22,0,2*PI);c.fill();
+    c.fillStyle='#ffe27a';c.beginPath();c.arc(p[0],p[1],7,0,2*PI);c.fill();hits.push({x:p[0],y:p[1],r:16,o:su});}}
+  // 選択
+  const sel=state.sel?findObj(state.sel):null;
+  if(sel){
+    const p=sel.alt>-1?proj(sel.alt,sel.az):null;
+    if(onScreen(p)){c.strokeStyle='#ffe27a';c.lineWidth=1.6;c.setLineDash([4,3]);c.beginPath();c.arc(p[0],p[1],16,0,2*PI);c.stroke();c.setLineDash([]);
+      c.fillStyle='#ffe27a';c.font='bold 12px sans-serif';c.fillText(sel.name,p[0]+19,p[1]-12);}
+  }
+  if(look){
+    // 十字と読み出し
+    c.strokeStyle='rgba(255,255,255,.5)';c.lineWidth=1;const L=10;
+    c.beginPath();c.moveTo(W/2-L,H/2);c.lineTo(W/2+L,H/2);c.moveTo(W/2,H/2-L);c.lineTo(W/2,H/2+L);c.stroke();
+    const dv=bas.dir;const palt=Math.asin(clamp(dv[2],-1,1))*R2D, paz=mod(Math.atan2(dv[0],dv[1])*R2D,360);
+    c.fillStyle='rgba(0,0,0,.45)';c.fillRect(6,6,206,40);
+    c.fillStyle='#fff';c.font='12px sans-serif';
+    c.fillText('向き：'+fmtAz(paz)+'　高度 '+Math.round(palt)+'°',12,22);
+    // 中心付近の天体
+    let near=null,nd=99;const all=[...SKY.planets,SKY.moon,...SKY.stars.filter(s=>s.mag<3),...SKY.dsos.filter(o=>o.margin>=0)];
+    for(const o of all){if(o.alt<0)continue;const dd=angSepAltAz(palt,paz,o.alt,o.az);if(dd<nd){nd=dd;near=o;}}
+    c.fillStyle='#ffe27a';c.fillText('中心付近：'+(near&&nd<8?near.name+'（'+nd.toFixed(1)+'°）':'—'),12,38);
+    // 選択天体への矢印
+    if(sel&&sel.alt>-5){
+      const a=sel.alt*D2R,z=sel.az*D2R,pp=[cos(a)*sin(z),cos(a)*cos(z),sin(a)];
+      const px=dot(pp,bas.right),py=dot(pp,bas.up),pz=dot(pp,bas.dir);
+      const p=pz>0.05?proj(sel.alt,sel.az):null;
+      if(!p||p[0]<0||p[0]>W||p[1]<0||p[1]>H){
+        const ang=Math.atan2(-py,px),rr=Math.min(W,H)/2-34,ax=W/2+rr*cos(ang),ay=H/2+rr*sin(ang);
+        c.save();c.translate(ax,ay);c.rotate(ang);c.fillStyle='#ffe27a';c.beginPath();c.moveTo(14,0);c.lineTo(-8,-9);c.lineTo(-8,9);c.closePath();c.fill();c.restore();
+        const sep=Math.acos(clamp(pz,-1,1))*R2D;c.font='bold 12px sans-serif';c.textAlign='center';
+        c.fillText(sel.name+' '+Math.round(sep)+'°',clamp(ax,50,W-50),clamp(ay+(ay>H/2?-16:22),14,H-8));c.textAlign='left';
+      }
+    }
+  }
+}
+function findObj(id){
+  if(!SKY)return null;
+  if(id==='sun')return SKY.sun;if(id==='moon')return SKY.moon;
+  return SKY.planets.find(o=>o.id===id)||SKY.stars.find(o=>o.id===id)||SKY.dsos.find(o=>o.id===id)||null;
+}
+
+/* ================= パネル ================= */
+function vis(o,s){ // 肉眼/望遠鏡で見えるか
+  if(o.alt<2)return '地平線の下／低すぎ';
+  const lim=SKY.nelmSky-(SKY.moonPen?SKY.moonPen(angSepAltAz(o.alt,o.az,SKY.moon.alt,SKY.moon.az)):0);
+  if(o.mag<lim)return '肉眼で見える';
+  if(o.mag<lim+SKY.gain)return state.aperture?'望遠鏡・双眼鏡で見える':'肉眼では見えない';
+  return '見えにくい';
+}
+function evText(id){
+  const e=SKY.ev[id];if(!e)return '';
+  const next=SKY.win.t0+86400000-(86400000-(24*3600000-12*3600000)); // 暦日境界（翌0:00）
+  const mid=SKY.win.t0+12*3600000;
+  const f=t=>(t>=mid?'翌':'')+hm(t);
+  const r=e.rises.length?'出 '+f(e.rises[0]):'出 —';
+  const s=e.sets.length?'入 '+f(e.sets[0]):'入 —';
+  const t=e.transit.alt>0?'南中 '+f(e.transit.ms)+'（'+Math.round(e.transit.alt)+'°）':'';
+  return r+'　'+t+'　'+s;
+}
+function renderPanels(){
+  const S=SKY,sun=S.sun,moon=S.moon;
+  // サマリ
+  const tw=sun.alt>0?'昼間（太陽高度 '+sun.alt.toFixed(1)+'°）':sun.alt>-6?'市民薄明（まだ明るい）':sun.alt>-12?'航海薄明（1等星・惑星が見え始める）':sun.alt>-18?'天文薄明（ほぼ夜）':'完全な夜（天文薄明終了後）';
+  const li=[];
+  li.push('<b>空の状態：</b>'+tw);
+  const sw=S.ev.sun, ast=S.sunTw.astro;
+  li.push('<span class="dim">日没 '+(sw.sets[0]?hm(sw.sets[0]):'—')+' ／ 天文薄明終了 '+(ast.sets[0]?hm(ast.sets[0]):'—')+' ／ 天文薄明開始 '+(ast.rises[0]?'翌'+hm(ast.rises[0]):'—')+' ／ 日の出 '+(sw.rises[0]?'翌'+hm(sw.rises[0]):'—')+'</span>');
+  const mc='<canvas id="moonicon" width="64" height="64" style="width:56px;height:56px"></canvas>';
+  let moonTxt='<b>月：</b>'+moon.phase+'（月齢 '+moon.age.toFixed(1)+'、輝面 '+Math.round(moon.illum*100)+'%）';
+  moonTxt+=moon.alt>0?'<br>'+fmtAz(moon.az)+'、高度 '+Math.round(moon.alt)+'°':'<br>いまは地平線の下';
+  const mp=S.moonPen(90);
+  if(moon.alt>0){moonTxt+=mp>1.2?'<br><span class="warn">月明かりが強く、淡い星雲・銀河は厳しい。月・惑星・明るい星団向き。</span>':mp>0.4?'<br>月明かりの影響は中程度。':'<br>月明かりの影響は小さい。';}
+  else if(sun.alt<-12)moonTxt+='<br>月が出ていないので淡い天体に有利。';
+  li.push('<div class="moonrow">'+mc+'<div>'+moonTxt+'</div></div>');
+  li.push('<b>肉眼の限界等級（目安）：</b>約 '+S.nelm.toFixed(1)+' 等'+(state.aperture?'／ 選択した機材では約 '+(S.nelm+S.gain).toFixed(1)+' 等':''));
+  const vp=S.planets.filter(p=>p.alt>5&&p.mag<S.nelm+S.gain&&p.elong>12).sort((a,b)=>a.mag-b.mag);
+  li.push('<b>見える惑星：</b>'+(vp.length?vp.map(p=>p.name+'（'+p.mag.toFixed(1)+'等・'+dirName(p.az)+' 高度'+Math.round(p.alt)+'°）').join('、'):(sun.alt>-6?'空が明るく惑星はまだ見づらい':'いま見やすい惑星はありません')));
+  const top=S.dsos.filter(o=>o.alt>15&&o.margin>=1).sort((a,b)=>(b.margin+Math.min(b.alt,60)/30)-(a.margin+Math.min(a.alt,60)/30)).slice(0,4);
+  li.push('<b>今のおすすめ：</b>'+(top.length?top.map(o=>o.key.replace('RasalgethiD','Rasalgethi')+' '+o.name).join('、'):(sun.alt>-12?'暗くなってから':'条件の良い天体が少ない時間帯')));
+  $('summary').innerHTML='<ul class="sum">'+li.map(x=>'<li>'+x+'</li>').join('')+'</ul>';
+  const mi=$('moonicon');if(mi){const g=mi.getContext('2d');g.clearRect(0,0,64,64);moonShape(g,32,32,28,moon.illum,moon.waxing);}
+
+  // 月・太陽・惑星
+  const rows=[S.sun,S.moon,...S.planets].map(b=>{
+    const up=b.alt>0;let tip=b.kind==='moon'?'クレーター観察は明暗境界付近が見頃。満月前後は眩しく平坦に見える。':b.kind==='sun'?'専用の遮光フィルターなしで望遠鏡・双眼鏡を向けない！':b.note;
+    if(b.kind==='planet'&&b.elong<15)tip='太陽に近く観測困難。';
+    const info=b.kind==='planet'?b.mag.toFixed(1)+'等 / 視直径 '+b.ang.toFixed(1)+'″ / 離角 '+Math.round(b.elong)+'°':b.kind==='moon'?Math.round(b.illum*100)+'%（月齢'+b.age.toFixed(1)+'）':'—';
+    return '<tr class="clk'+(state.sel===b.id?' sel':'')+'" data-id="'+b.id+'"><td><b>'+b.name+'</b></td><td>'+(up?fmtAz(b.az)+'<br>高度 '+Math.round(b.alt)+'°':'<span class="dim">地平線下</span>')+'</td><td>'+info+(b.kind==='planet'?'<br><span class="dim">'+vis(b)+'</span>':'')+'</td><td class="dim">'+evText(b.id)+'<br>'+tip+'</td></tr>';
+  });
+  $('bodies').innerHTML='<table><tr><th>天体</th><th>方位・高度</th><th>明るさ・大きさ</th><th>出入り・見どころ（'+hm(S.win.t0)+'〜翌'+hm(S.win.t1)+'）</th></tr>'+rows.join('')+'</table>';
+
+  // DSO
+  $('aplabel').textContent=state.aperture?('口径'+state.aperture+'mm・肉眼'+state.sky.toFixed(1)+'等の空'):'肉眼のみ';
+  let list=S.dsos.filter(o=>o.alt>8&&(state.showHard?o.margin>-2.5:o.margin>=0));
+  list.sort((a,b)=>(b.margin+Math.min(b.alt,60)/30)-(a.margin+Math.min(a.alt,60)/30));
+  list=list.slice(0,state.showHard?40:24);
+  $('dsolist').innerHTML=list.length?('<table><tr><th>天体</th><th>種類</th><th>等級・大きさ</th><th>方位・高度</th><th>見え方</th></tr>'+list.map(o=>
+    '<tr class="clk'+(state.sel===o.id?' sel':'')+'" data-id="'+o.id+'"><td><b>'+o.key.replace('RasalgethiD','Rasalgethi')+'</b><br>'+o.name+'</td><td>'+TYPE_JA[o.type]+'<br><span class="dim">'+o.con+'座</span></td><td>'+o.mag.toFixed(1)+'等'+(o.type!=='D'?'<br><span class="dim">'+(o.maj>=1?Math.round(o.maj):o.maj)+'′'+(o.maj>=60?'（広視野向き）':'')+'</span>':'')+'</td><td>'+fmtAz(o.az)+'<br>高度 '+Math.round(o.alt)+'°</td><td class="r-'+o.rate+'">'+RATE_TXT[o.rate]+'</td></tr>').join('')+'</table>')
+    :'<div class="dim">いま条件の合う天体がありません（空が明るい／低い／月明かりが強い）。機材や空の暗さを変えるか、時刻を夜にしてください。</div>';
+
+  // 星
+  const sl=S.stars.filter(s=>s.alt>5&&s.mag<2.7).sort((a,b)=>a.mag-b.mag).slice(0,22);
+  $('starlist').innerHTML='<table><tr><th>星</th><th>星座</th><th>等級</th><th>方位・高度</th><th>見え方</th></tr>'+sl.map(s=>
+    '<tr class="clk'+(state.sel===s.id?' sel':'')+'" data-id="'+s.id+'"><td><b>'+s.name+'</b></td><td>'+s.con+'座</td><td>'+s.mag.toFixed(2)+'</td><td>'+fmtAz(s.az)+' / '+Math.round(s.alt)+'°</td><td class="'+(s.vis?'r-a':'dim')+'">'+(s.vis?'見える':'この空では見えにくい')+'</td></tr>').join('')+'</table>';
+  renderDetail();
+}
+function renderDetail(){
+  const o=state.sel?findObj(state.sel):null;
+  if(!o){$('detail').innerHTML='<span class="dim">星や天体を図やリストでタップすると詳細が出ます。</span>';return;}
+  let h='<b style="font-size:16px">'+o.name+'</b>';
+  const pos=o.alt>0?fmtAz(o.az)+'、高度 '+o.alt.toFixed(1)+'°':'地平線の下（高度 '+o.alt.toFixed(1)+'°）';
+  h+='<br>方位・高度：'+pos;
+  if(o.kind==='star')h+='<br>'+o.con+'座 ／ '+o.mag.toFixed(2)+'等';
+  if(o.kind==='dso'){h+='<br>'+TYPE_JA[o.type]+' ／ '+o.con+'座 ／ '+o.mag.toFixed(1)+'等'+(o.type!=='D'?' ／ '+o.maj+'′×'+o.min+'′':'')+'<br>月との距離 '+Math.round(o.sep)+'° ／ <span class="r-'+o.rate+'">'+RATE_TXT[o.rate]+'</span><br>'+o.note;}
+  if(o.kind==='planet')h+='<br>'+o.mag.toFixed(1)+'等 ／ 視直径 '+o.ang.toFixed(1)+'″ ／ 太陽からの離角 '+Math.round(o.elong)+'°（'+(o.east?'東側＝夕方向き':'西側＝明け方向き')+'）<br>'+vis(o)+'<br>'+o.note+'<br><span class="dim">'+evText(o.id)+'</span>';
+  if(o.kind==='moon')h+='<br>'+o.phase+'（月齢 '+o.age.toFixed(1)+'、輝面 '+Math.round(o.illum*100)+'%）<br><span class="dim">'+evText('moon')+'</span>';
+  if(o.kind==='sun')h+='<br><span class="warn">太陽は絶対に直接見ない（専用フィルター必須）。</span><br><span class="dim">'+evText('sun')+'</span>';
+  if(state.mode==='look'&&!sens.on)h+='<br><button id="lookat">この天体を画面中央へ</button>';
+  $('detail').innerHTML=h;
+  const b=$('lookat');if(b)b.onclick=()=>{state.yaw=o.az;state.pitch=clamp(o.alt,-10,89);draw();};
+}
+function select(id,fromList){
+  state.sel=id;renderPanels();draw();
+  if(state.mode==='look'&&!sens.on&&fromList){const o=findObj(id);if(o&&o.alt>-5){state.yaw=o.az;state.pitch=clamp(o.alt,-10,89);draw();}}
+}
+
+/* ================= 時刻・設定 ================= */
+function setTime(ms,noSave){
+  state.t=ms;$('dt').value=toJstInput(ms);
+  const w=windowFor(ms);$('slider').value=clamp(Math.round((ms-w.t0)/60000/5)*5,0,1440);
+  $('slidelbl').textContent=hm(w.t0)+'〜翌'+hm(w.t1)+'（いま '+hm(ms)+'）';
+  update();
+}
+function update(){SKY=compute(state.t);renderPanels();draw();}
+function save(){try{localStorage.setItem('astro.settings',JSON.stringify({aperture:state.aperture,sky:state.sky,lat:state.lat,lon:state.lon}));}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('astro.settings')||'null');if(s){state.aperture=s.aperture??80;state.sky=s.sky??4;state.lat=s.lat??home.lat;state.lon=s.lon??home.lon;}}catch(e){}}
+
+function setMode(m){
+  state.mode=m;$('m-sky').classList.toggle('on',m==='sky');$('m-look').classList.toggle('on',m==='look');
+  $('lookctl').style.display=m==='look'?'':'none';
+  $('charthint').textContent=m==='sky'?'全天図：中心が天頂、外周が地平線。上が北・左が東（頭上に掲げて見上げる向き）。星や天体をタップで詳細。':
+    (sens.on?'スマホのカメラ側を空に向けると、その方向の星が表示されます（縦持ち推奨）。':'方位ビュー：ドラッグで向きを変え、ホイール／スライダーで視野を調整。スマホではセンサーボタンで実際の向きに連動。');
+  resize();renderDetail();
+}
+
+/* ================= センサー ================= */
+function onOri(e){
+  if(e.type==='deviceorientation'&&sens.absSeen)return;
+  if(e.type==='deviceorientationabsolute')sens.absSeen=true;
+  let alpha=e.alpha,beta=e.beta,gamma=e.gamma,north=(e.type==='deviceorientationabsolute')||e.absolute===true;
+  if(typeof e.webkitCompassHeading==='number'){alpha=360-e.webkitCompassHeading;north=true;}
+  if(alpha==null||beta==null||gamma==null)return;
+  sens.ok=true;sens.north=north;
+  const a=alpha*D2R,b=beta*D2R,g=gamma*D2R;
+  let right=applyR([1,0,0],a,b,g),up=applyR([0,1,0],a,b,g),dir=applyR([0,0,-1],a,b,g);
+  const ang=mod((screen.orientation&&screen.orientation.angle)||window.orientation||0,360);
+  const neg=v=>v.map(x=>-x);
+  let r2=right,u2=up;
+  if(ang===90){r2=neg(up);u2=right;}else if(ang===180){r2=neg(right);u2=neg(up);}else if(ang===270){r2=up;u2=neg(right);}
+  const n={right:r2,up:u2,dir};
+  if(!sens.raw)sens.raw=n;else{const k=0.35;for(const key of ['right','up','dir'])sens.raw[key]=sens.raw[key].map((v,i)=>v+(n[key][i]-v)*k);}
+}
+async function startSensor(){
+  const msg=$('sensmsg');setMode('look');
+  if(!window.isSecureContext)msg.textContent='⚠ このページはHTTPSではないため、スマホのブラウザがセンサーを許可しない場合があります。';
+  try{
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      const r=await DeviceOrientationEvent.requestPermission();
+      if(r!=='granted'){msg.textContent='センサーの使用が許可されませんでした（設定でモーションと方向へのアクセスを許可してください）。';return;}
+    }
+  }catch(err){msg.textContent='センサー許可でエラー：'+err.message;return;}
+  window.addEventListener('deviceorientationabsolute',onOri,true);
+  window.addEventListener('deviceorientation',onOri,true);
+  sens.on=true;sens.ok=false;sens.raw=null;sens.absSeen=false;
+  $('sensorbtn').classList.add('on');$('sensorbtn').textContent='📱 センサー停止';
+  $('charthint').textContent='スマホのカメラ側を空に向けると、その方向の星が表示されます（縦持ち推奨）。';
+  msg.textContent='センサー待機中…';
+  setTimeout(()=>{if(!sens.ok)msg.textContent='センサー値が届きません。スマホ以外の端末か、ブラウザがセンサーを許可していない可能性があります。';
+    else msg.textContent=sens.north?'方位：磁北基準（偏角 '+DECL+'° 補正済み）。ずれる時は「方位補正」か下のボタンで合わせてください。精度は±5〜10°程度です。':'⚠ この端末は絶対方位を返さないため、方位は相対値です。月や北極星などを選んで「選択中の天体に方位を合わせる」を押してください。';},1500);
+  loop();
+}
+function stopSensor(){
+  window.removeEventListener('deviceorientationabsolute',onOri,true);window.removeEventListener('deviceorientation',onOri,true);
+  sens.on=false;sens.ok=false;$('sensorbtn').classList.remove('on');$('sensorbtn').textContent='📱 スマホセンサーで空にかざす';$('sensmsg').textContent='';
+  setMode(state.mode);
+}
+function loop(){if(!sens.on)return;if(state.mode==='look')draw();requestAnimationFrame(loop);}
+function calibrate(){
+  const sel=state.sel?findObj(state.sel):null;
+  if(!sens.on||!sens.raw){$('sensmsg').textContent='先にセンサーを開始してください。';return;}
+  if(!sel){$('sensmsg').textContent='先に基準にする天体（月・明るい星など）を図かリストで選んでください。';return;}
+  const dv=sens.raw.dir;const measured=mod(Math.atan2(dv[0],dv[1])*R2D+(sens.north?DECL:0),360);
+  let off=sel.az-measured;off=mod(off+180,360)-180;state.offset=Math.round(off*10)/10;$('offset').value=state.offset;
+  $('sensmsg').textContent='「'+sel.name+'」の方位（'+Math.round(sel.az)+'°）に合わせました。';
+}
+
+/* ================= イベント ================= */
+function init(){
+  load();
+  $('latv').textContent=state.lat.toFixed(3);$('lonv').textContent=state.lon.toFixed(3);
+  $('lat').value=state.lat;$('lon').value=state.lon;$('ap').value=state.aperture;$("skysel").value=state.sky.toFixed(1);
+  document.querySelectorAll('#timebtns button[data-m]').forEach(b=>b.onclick=()=>{state.live=false;$('live').checked=false;setTime(state.t+Number(b.dataset.m)*60000);});
+  $('nowbtn').onclick=()=>setTime(Date.now());
+  $('dt').onchange=e=>{const v=parseJstInput(e.target.value);if(!isNaN(v)){state.live=false;$('live').checked=false;setTime(v);}};
+  $('slider').oninput=e=>{state.live=false;$('live').checked=false;setTime(windowFor(state.t).t0+Number(e.target.value)*60000);};
+  $('live').onchange=e=>{state.live=e.target.checked;if(state.live)setTime(Date.now());};
+  setInterval(()=>{if(state.live)setTime(Date.now());},20000);
+  $('ap').onchange=e=>{state.aperture=Number(e.target.value);save();update();};
+  $("skysel").onchange=e=>{state.sky=Number(e.target.value);save();update();};
+  $('redmode').onchange=e=>document.body.classList.toggle('red',e.target.checked);
+  $('lat').onchange=$('lon').onchange=()=>{const a=Number($('lat').value),b=Number($('lon').value);if(isFinite(a)&&isFinite(b)){state.lat=clamp(a,-89,89);state.lon=b;$('latv').textContent=a.toFixed(3);$('lonv').textContent=b.toFixed(3);save();update();}};
+  $('home').onclick=()=>{state.lat=home.lat;state.lon=home.lon;$('lat').value=home.lat;$('lon').value=home.lon;$('latv').textContent=home.lat.toFixed(3);$('lonv').textContent=home.lon.toFixed(3);save();update();};
+  $('geo').onclick=()=>{if(!navigator.geolocation){alert('この端末は位置情報に対応していません');return;}
+    navigator.geolocation.getCurrentPosition(p=>{state.lat=p.coords.latitude;state.lon=p.coords.longitude;$('lat').value=state.lat.toFixed(4);$('lon').value=state.lon.toFixed(4);$('latv').textContent=state.lat.toFixed(3);$('lonv').textContent=state.lon.toFixed(3);save();update();},err=>alert('位置情報を取得できませんでした：'+err.message));};
+  $('m-sky').onclick=()=>setMode('sky');$('m-look').onclick=()=>setMode('look');
+  $('sensorbtn').onclick=()=>sens.on?stopSensor():startSensor();
+  $('o-lines').onchange=e=>{state.showLines=e.target.checked;draw();};
+  $('o-names').onchange=e=>{state.showNames=e.target.checked;draw();};
+  $('o-dso').onchange=e=>{state.showDSO=e.target.checked;draw();};
+  $('showhard').onchange=e=>{state.showHard=e.target.checked;renderPanels();};
+  $('fov').oninput=e=>{state.fov=Number(e.target.value);$('fovv').textContent=state.fov;draw();};$('fovv').textContent=state.fov;
+  $('offset').onchange=e=>{state.offset=Number(e.target.value)||0;draw();};
+  $('calib').onclick=calibrate;
+  // クリック一覧
+  document.addEventListener('click',e=>{const tr=e.target.closest('tr.clk');if(tr)select(tr.dataset.id,true);});
+  // キャンバス操作
+  let down=null;
+  cv.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,moved:false};cv.setPointerCapture(e.pointerId);});
+  cv.addEventListener('pointermove',e=>{
+    if(!down)return;const dx=e.clientX-down.lx,dy=e.clientY-down.ly;down.lx=e.clientX;down.ly=e.clientY;
+    if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>5)down.moved=true;
+    if(state.mode==='look'&&!sens.on&&down.moved){const k=state.fov/Math.max(W,H);state.yaw=mod(state.yaw-dx*k,360);state.pitch=clamp(state.pitch+dy*k,-10,90);draw();}
+  });
+  cv.addEventListener('pointerup',e=>{
+    if(down&&!down.moved){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+      let best=null,bd=1e9;for(const h of hits){const d=Math.hypot(h.x-x,h.y-y);if(d<h.r+4&&d<bd){bd=d;best=h;}}
+      if(best)select(best.o.id,false);}
+    down=null;
+  });
+  cv.addEventListener('wheel',e=>{if(state.mode!=='look')return;e.preventDefault();state.fov=clamp(state.fov*(e.deltaY>0?1.1:0.91),15,120);$('fov').value=state.fov;$('fovv').textContent=Math.round(state.fov);draw();},{passive:false});
+  window.addEventListener('resize',resize);
+  setMode('sky');
+  setTime(Date.now());
+}
+init();
+</script>
+</body>
+</html>
