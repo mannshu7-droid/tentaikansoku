@@ -75,9 +75,9 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px}
     <label>望遠鏡・双眼鏡
       <select id="ap">
         <option value="0">肉眼のみ</option>
-        <option value="50">双眼鏡 7×50（口径50mm）</option>
+        <option value="50" selected>ビクセン ミルムーン（口径50mm・16倍/57倍）</option>
         <option value="60">小型望遠鏡 口径60mm</option>
-        <option value="80" selected>望遠鏡 口径80mm</option>
+        <option value="80">望遠鏡 口径80mm</option>
         <option value="100">望遠鏡 口径100mm</option>
         <option value="130">望遠鏡 口径130mm</option>
         <option value="200">ドブソニアン 口径200mm</option>
@@ -161,7 +161,7 @@ const parseJstInput=s=>Date.parse(s+':00+09:00');
 const hm=ms=>new Date(ms+JST).toISOString().slice(11,16);
 const home={lat:35.608,lon:139.716}; // 品川区豊町4丁目付近
 
-const state={lat:home.lat,lon:home.lon,t:Date.now(),aperture:80,sky:4.0,mode:'sky',yaw:180,pitch:35,fov:70,
+const state={lat:home.lat,lon:home.lon,t:Date.now(),aperture:50,sky:4.0,mode:'sky',yaw:180,pitch:35,fov:70,
   sel:null,live:false,offset:0,showLines:true,showNames:true,showDSO:true,showHard:false};
 
 /* ================= 天文計算 ================= */
@@ -857,6 +857,13 @@ function renderPanels(){
     '<tr class="clk'+(state.sel===s.id?' sel':'')+'" data-id="'+s.id+'"><td><b>'+s.name+'</b></td><td>'+s.con+'座</td><td>'+s.mag.toFixed(2)+'</td><td>'+fmtAz(s.az)+' / '+Math.round(s.alt)+'°</td><td class="'+(s.vis?'r-a':'dim')+'">'+(s.vis?'見える':'この空では見えにくい')+'</td></tr>').join('')+'</table>';
   renderDetail();
 }
+function scopeTip(o){
+  if(state.aperture!==50)return '';
+  if(o.kind==='moon')return '16倍で全体、57倍でクレーターの縁を。';
+  if(o.kind==='planet')return '57倍で。'+(o.key==='jupiter'?'縞と衛星が見えます。':o.key==='saturn'?'環の形が分かります。':o.key==='venus'?'満ち欠けが分かります。':'');
+  if(o.kind==='dso')return o.type==='D'?'57倍で二重星の分離を。':(o.maj>=40?'16倍（視野が広い）で。':'まず16倍で探し、57倍で拡大。');
+  return '';
+}
 function renderDetail(){
   const o=state.sel?findObj(state.sel):null;
   if(!o){$('detail').innerHTML='<span class="dim">星や天体を図やリストでタップすると詳細が出ます。</span>';return;}
@@ -868,6 +875,7 @@ function renderDetail(){
   if(o.kind==='planet')h+='<br>'+o.mag.toFixed(1)+'等 ／ 視直径 '+o.ang.toFixed(1)+'″ ／ 太陽からの離角 '+Math.round(o.elong)+'°（'+(o.east?'東側＝夕方向き':'西側＝明け方向き')+'）<br>'+vis(o)+'<br>'+o.note+'<br><span class="dim">'+evText(o.id)+'</span>';
   if(o.kind==='moon')h+='<br>'+o.phase+'（月齢 '+o.age.toFixed(1)+'、輝面 '+Math.round(o.illum*100)+'%）<br><span class="dim">'+evText('moon')+'</span>';
   if(o.kind==='sun')h+='<br><span class="warn">太陽は絶対に直接見ない（専用フィルター必須）。</span><br><span class="dim">'+evText('sun')+'</span>';
+  {const t=scopeTip(o);if(t)h+='<br>🔭 ミルムーン：'+t;}
   if(state.mode==='look'&&!sens.on)h+='<br><button id="lookat">この天体を画面中央へ</button>';
   $('detail').innerHTML=h;
   const b=$('lookat');if(b)b.onclick=()=>{state.yaw=o.az;state.pitch=clamp(o.alt,-10,89);draw();};
@@ -886,7 +894,7 @@ function setTime(ms,noSave){
 }
 function update(){SKY=compute(state.t);renderPanels();draw();}
 function save(){try{localStorage.setItem('astro.settings',JSON.stringify({aperture:state.aperture,sky:state.sky,lat:state.lat,lon:state.lon}));}catch(e){}}
-function load(){try{const s=JSON.parse(localStorage.getItem('astro.settings')||'null');if(s){state.aperture=s.aperture??80;state.sky=s.sky??4;state.lat=s.lat??home.lat;state.lon=s.lon??home.lon;}}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('astro.settings')||'null');if(s){state.aperture=s.aperture??50;state.sky=s.sky??4;state.lat=s.lat??home.lat;state.lon=s.lon??home.lon;}}catch(e){}}
 
 function setMode(m){
   state.mode=m;$('m-sky').classList.toggle('on',m==='sky');$('m-look').classList.toggle('on',m==='look');
