@@ -44,6 +44,15 @@ tr.sel{background:#223466}
 ul.sum{margin:0;padding-left:18px}
 ul.sum li{margin:3px 0}
 .badge{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;border:1px solid var(--line);color:var(--dim)}
+#fsbtn{position:absolute;right:8px;top:8px;z-index:3;background:rgba(15,22,41,.8)}
+#fsbar,#fsinfo{display:none}
+.canvasbox.fs{position:fixed;inset:0;z-index:1000;border:0;border-radius:0}
+.canvasbox.fs #fsbtn{display:none}
+.canvasbox.fs #fsbar{display:flex;position:absolute;left:0;right:0;bottom:10px;z-index:3;gap:6px;justify-content:center;flex-wrap:wrap;padding:0 6px}
+#fsbar button{background:rgba(15,22,41,.82)}
+#fsbar button.on{background:#27407a}
+.canvasbox.fs #fsinfo:not(:empty){display:block;position:absolute;left:8px;right:8px;bottom:104px;z-index:2;background:rgba(5,8,19,.78);border-radius:10px;padding:6px 10px;font-size:13px;pointer-events:none}
+body.fsopen{overflow:hidden}
 #redveil{position:fixed;inset:0;background:#ff0000;mix-blend-mode:multiply;pointer-events:none;z-index:9999;display:none}
 body.red #redveil{display:block}
 .warn{color:var(--warn)}
@@ -115,11 +124,21 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px}
         <button id="sensorbtn">📱 スマホセンサーで空にかざす</button>
         <button id="cambtn">📷 カメラを重ねる</button>
       </div>
+      <label class="inline"><input type="checkbox" id="o-only"><b>🔭 この望遠鏡で見えそうな物だけ</b></label>
       <label class="inline"><input type="checkbox" id="o-lines" checked>星座線</label>
       <label class="inline"><input type="checkbox" id="o-names" checked>名前</label>
       <label class="inline"><input type="checkbox" id="o-dso" checked>望遠鏡向け天体</label>
     </div>
-    <div class="canvasbox"><video id="cam" playsinline muted autoplay></video><canvas id="sky"></canvas></div>
+    <div class="canvasbox"><video id="cam" playsinline muted autoplay></video><canvas id="sky"></canvas>
+      <button id="fsbtn">⛶ 全画面</button>
+      <div id="fsinfo"></div>
+      <div id="fsbar">
+        <button id="fs-close">✕ 閉じる</button>
+        <button id="fs-mode">全天図／方位</button>
+        <button id="fs-only">🔭 見える物だけ</button>
+        <button id="fs-sensor">📱 センサー</button>
+        <button id="fs-cam">📷 カメラ</button>
+      </div></div>
     <div class="hint" id="charthint"></div>
     <div id="lookctl" style="display:none" class="card">
       <div class="row">
@@ -140,7 +159,7 @@ details summary{cursor:pointer;color:var(--dim);font-size:12px}
 <section class="card"><h2>月・太陽・惑星</h2><div id="bodies"></div></section>
 <section class="card"><h2>望遠鏡でのおすすめ天体 <span class="badge" id="aplabel"></span></h2><div id="dsolist"></div>
   <label class="inline" style="margin-top:6px"><input type="checkbox" id="showhard">難しい天体も表示する</label></section>
-<section class="card"><h2>見えている明るい星</h2><div id="starlist"></div></section>
+<section class="card" id="starcard"><h2>見えている明るい星</h2><div id="starlist"></div></section>
 <div class="hint">※ 位置は低精度の近似計算（惑星は数分角、月は約0.3°程度）です。見え方の判定は光害・月明かり・高度から出した目安です。</div>
 </div>
 
@@ -164,7 +183,7 @@ const hm=ms=>new Date(ms+JST).toISOString().slice(11,16);
 const home={lat:35.608,lon:139.716}; // 品川区豊町4丁目付近
 
 const state={lat:home.lat,lon:home.lon,t:Date.now(),aperture:50,sky:4.0,mode:'sky',yaw:180,pitch:35,fov:70,
-  cam:false,sel:null,live:false,offset:0,showLines:true,showNames:true,showDSO:true,showHard:false};
+  cam:false,only:false,fs:false,sel:null,live:false,offset:0,showLines:true,showNames:true,showDSO:true,showHard:false};
 
 /* ================= 天文計算 ================= */
 function gmst(jd){return mod(280.46061837+360.98564736629*(jd-2451545),360);}
@@ -514,6 +533,7 @@ Dd('RasalgethiD','ラスアルゲティ','D','ヘルクレス','17 14.6','+14 23
 Dd('EpsLyr','ε Lyr（ダブルダブル）','D','こと','18 44.3','+39 40',4.7,.1,.1,'高倍率で4重星に分かれる。');
 Dd('Polaris','北極星','D','こぐま','02 31.8','+89 16',2.0,.1,.1,'小口径でも伴星が見える二重星。');
 DSOS.forEach(o=>{o.area=Math.PI/4*o.maj*o.min;});
+const MIN_AP={EpsLyr:70,Algieba:60,RasalgethiD:60,Polaris:60};
 
 const PL=[
  {id:'mercury',name:'水星',col:'#c8c8c8',note:'太陽に近く、日没後・日の出前の低空だけ。条件の良い日に。'},
@@ -595,6 +615,7 @@ function compute(ms){
     const ext=h.alt<12?2.0:h.alt<20?1.0:h.alt<30?0.5:h.alt<45?0.2:0;
     const lim=nelmSky-moonPen(sep)+gain-ext;
     o.margin=lim-eff;o.sep=sep;
+    if(state.aperture&&MIN_AP[s.key]>state.aperture)o.margin=Math.min(o.margin,-1);
     o.rate=h.alt<5?'d':o.margin>=2.5?'a':o.margin>=1?'b':o.margin>=0?'c':'d';
     return o;
   });
@@ -613,7 +634,7 @@ const DECL=-7.7; // 東京の磁気偏角（西偏）
 
 function resize(){
   const box=cv.parentElement;dpr=window.devicePixelRatio||1;W=box.clientWidth;
-  H=state.mode==='sky'?W:(W>700?Math.round(W*0.7):Math.round(Math.min(window.innerHeight*0.78,W*1.35)));
+  H=state.fs?box.clientHeight-(state.mode==='sky'?(W<600?100:60):0):state.mode==='sky'?W:(W>700?Math.round(W*0.7):Math.round(Math.min(window.innerHeight*0.78,W*1.35)));
   cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);draw();
 }
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
@@ -715,14 +736,14 @@ function draw(){
   const nameLimit=look&&state.fov<50?3.2:look&&state.fov<80?2.6:(look||W>600)?2.2:1.5;
   c.font='11px sans-serif';
   for(const s of SKY.stars){
-    if(s.alt<0)continue;const p=proj(s.alt,s.az);if(!onScreen(p))continue;
+    if(s.alt<0||(state.only&&!s.vis))continue;const p=proj(s.alt,s.az);if(!onScreen(p))continue;
     const r=clamp(0.9+0.55*(4.2-s.mag),0.9,5.2)*(look?clamp(state.fov<40?1.4:1,1,1.4):1);
     c.globalAlpha=s.vis?1:0.4;c.fillStyle=s.col;c.beginPath();c.arc(p[0],p[1],r,0,2*PI);c.fill();c.globalAlpha=1;
     hits.push({x:p[0],y:p[1],r:Math.max(r,10),o:s});
     if(state.showNames&&s.mag<nameLimit){c.fillStyle=s.vis?'rgba(230,238,255,.9)':'rgba(190,205,240,.5)';c.fillText(s.name.replace(/（.*）/,''),p[0]+r+3,p[1]+4);}
   }
   // 淡い天体
-  if(state.showDSO){
+  if(state.showDSO||state.only){
     for(const o of SKY.dsos){
       if(o.alt<5||o.margin<0)continue;const p=proj(o.alt,o.az);if(!onScreen(p))continue;
       c.strokeStyle=RATE_COL[o.rate];c.lineWidth=1.4;const s=5;
@@ -739,7 +760,7 @@ function draw(){
   }
   // 惑星・月・太陽
   for(const b of SKY.planets){
-    if(b.alt<-0.5)continue;const p=proj(b.alt,b.az);if(!onScreen(p))continue;
+    if(b.alt<-0.5||(state.only&&!isTarget(b)))continue;const p=proj(b.alt,b.az);if(!onScreen(p))continue;
     const r=clamp(3+0.5*(2-b.mag),3,7.5);
     c.fillStyle=b.col;c.beginPath();c.arc(p[0],p[1],r,0,2*PI);c.fill();
     c.strokeStyle='rgba(255,255,255,.7)';c.lineWidth=1;c.beginPath();c.arc(p[0],p[1],r+2.5,0,2*PI);c.stroke();
@@ -751,7 +772,7 @@ function draw(){
     const r=look?Math.max(10,m.ang/2*pxDeg):11;moonShape(c,p[0],p[1],r,m.illum,m.waxing);
     c.fillStyle='#f6f1d6';c.font='bold 12px sans-serif';c.fillText('月',p[0]+r+4,p[1]+4);hits.push({x:p[0],y:p[1],r:r+6,o:m});}}
   const su=SKY.sun;
-  if(su.alt>-1){const p=proj(su.alt,su.az);if(onScreen(p)){
+  if(su.alt>-1&&!state.only){const p=proj(su.alt,su.az);if(onScreen(p)){
     const g=c.createRadialGradient(p[0],p[1],2,p[0],p[1],22);g.addColorStop(0,'rgba(255,230,120,1)');g.addColorStop(1,'rgba(255,200,60,0)');
     c.fillStyle=g;c.beginPath();c.arc(p[0],p[1],22,0,2*PI);c.fill();
     c.fillStyle='#ffe27a';c.beginPath();c.arc(p[0],p[1],7,0,2*PI);c.fill();hits.push({x:p[0],y:p[1],r:16,o:su});}}
@@ -771,7 +792,7 @@ function draw(){
     c.fillStyle='#fff';c.font='12px sans-serif';
     c.fillText('向き：'+fmtAz(paz)+'　高度 '+Math.round(palt)+'°',12,22);
     // 中心付近の天体
-    let near=null,nd=99;const all=[...SKY.planets,SKY.moon,...SKY.stars.filter(s=>s.mag<3),...SKY.dsos.filter(o=>o.margin>=0)];
+    let near=null,nd=99;const all=[...SKY.planets.filter(b=>!state.only||isTarget(b)),SKY.moon,...SKY.stars.filter(s=>s.mag<3),...SKY.dsos.filter(o=>o.margin>=0)];
     for(const o of all){if(o.alt<0)continue;const dd=angSepAltAz(palt,paz,o.alt,o.az);if(dd<nd){nd=dd;near=o;}}
     c.fillStyle='#ffe27a';c.fillText('中心付近：'+(near&&nd<8?near.name+'（'+nd.toFixed(1)+'°）':'—'),12,38);
     // 選択天体への矢印
@@ -795,6 +816,11 @@ function findObj(id){
 }
 
 /* ================= パネル ================= */
+function isTarget(o){
+  if(o.kind==='moon')return o.alt>3;
+  if(o.kind==='planet')return o.alt>5&&o.elong>12&&o.mag<SKY.nelm+SKY.gain;
+  return false;
+}
 function vis(o,s){ // 肉眼/望遠鏡で見えるか
   if(o.alt<2)return '地平線の下／低すぎ';
   const lim=SKY.nelmSky-(SKY.moonPen?SKY.moonPen(angSepAltAz(o.alt,o.az,SKY.moon.alt,SKY.moon.az)):0);
@@ -836,17 +862,19 @@ function renderPanels(){
   const mi=$('moonicon');if(mi){const g=mi.getContext('2d');g.clearRect(0,0,64,64);moonShape(g,32,32,28,moon.illum,moon.waxing);}
 
   // 月・太陽・惑星
-  const rows=[S.sun,S.moon,...S.planets].map(b=>{
+  const rows=[S.sun,S.moon,...S.planets].filter(b=>!state.only||isTarget(b)).map(b=>{
     const up=b.alt>0;let tip=b.kind==='moon'?'クレーター観察は明暗境界付近が見頃。満月前後は眩しく平坦に見える。':b.kind==='sun'?'専用の遮光フィルターなしで望遠鏡・双眼鏡を向けない！':b.note;
     if(b.kind==='planet'&&b.elong<15)tip='太陽に近く観測困難。';
     const info=b.kind==='planet'?b.mag.toFixed(1)+'等 / 視直径 '+b.ang.toFixed(1)+'″ / 離角 '+Math.round(b.elong)+'°':b.kind==='moon'?Math.round(b.illum*100)+'%（月齢'+b.age.toFixed(1)+'）':'—';
     return '<tr class="clk'+(state.sel===b.id?' sel':'')+'" data-id="'+b.id+'"><td><b>'+b.name+'</b></td><td>'+(up?fmtAz(b.az)+'<br>高度 '+Math.round(b.alt)+'°':'<span class="dim">地平線下</span>')+'</td><td>'+info+(b.kind==='planet'?'<br><span class="dim">'+vis(b)+'</span>':'')+'</td><td class="dim">'+evText(b.id)+'<br>'+tip+'</td></tr>';
   });
   $('bodies').innerHTML='<table><tr><th>天体</th><th>方位・高度</th><th>明るさ・大きさ</th><th>出入り・見どころ（'+hm(S.win.t0)+'〜翌'+hm(S.win.t1)+'）</th></tr>'+rows.join('')+'</table>';
+  if(!rows.length)$('bodies').innerHTML='<div class="dim">いまの時刻に見えそうな月・惑星はありません。時刻を変えてみてください。</div>';
+  $('starcard').style.display=state.only?'none':'';
 
   // DSO
   $('aplabel').textContent=state.aperture?('口径'+state.aperture+'mm・肉眼'+state.sky.toFixed(1)+'等の空'):'肉眼のみ';
-  let list=S.dsos.filter(o=>o.alt>8&&(state.showHard?o.margin>-2.5:o.margin>=0));
+  let list=S.dsos.filter(o=>o.alt>8&&(state.showHard&&!state.only?o.margin>-2.5:o.margin>=0));
   list.sort((a,b)=>(b.margin+Math.min(b.alt,60)/30)-(a.margin+Math.min(a.alt,60)/30));
   list=list.slice(0,state.showHard?40:24);
   $('dsolist').innerHTML=list.length?('<table><tr><th>天体</th><th>種類</th><th>等級・大きさ</th><th>方位・高度</th><th>見え方</th></tr>'+list.map(o=>
@@ -868,7 +896,7 @@ function scopeTip(o){
 }
 function renderDetail(){
   const o=state.sel?findObj(state.sel):null;
-  if(!o){$('detail').innerHTML='<span class="dim">星や天体を図やリストでタップすると詳細が出ます。</span>';return;}
+  if(!o){$('fsinfo').innerHTML='';$('detail').innerHTML='<span class="dim">星や天体を図やリストでタップすると詳細が出ます。</span>';return;}
   let h='<b style="font-size:16px">'+o.name+'</b>';
   const pos=o.alt>0?fmtAz(o.az)+'、高度 '+o.alt.toFixed(1)+'°':'地平線の下（高度 '+o.alt.toFixed(1)+'°）';
   h+='<br>方位・高度：'+pos;
@@ -880,6 +908,8 @@ function renderDetail(){
   {const t=scopeTip(o);if(t)h+='<br>🔭 ミルムーン：'+t;}
   if(state.mode==='look'&&!sens.on)h+='<br><button id="lookat">この天体を画面中央へ</button>';
   $('detail').innerHTML=h;
+  const tip=scopeTip(o)||o.note||'';
+  $('fsinfo').innerHTML='<b>'+o.name+'</b>　'+pos+(tip?'<br>'+tip:'');
   const b=$('lookat');if(b)b.onclick=()=>{state.yaw=o.az;state.pitch=clamp(o.alt,-10,89);draw();};
 }
 function select(id,fromList){
@@ -898,6 +928,17 @@ function update(){SKY=compute(state.t);renderPanels();draw();}
 function save(){try{localStorage.setItem('astro.settings',JSON.stringify({aperture:state.aperture,sky:state.sky,lat:state.lat,lon:state.lon}));}catch(e){}}
 function load(){try{const s=JSON.parse(localStorage.getItem('astro.settings')||'null');if(s){state.aperture=s.aperture??50;state.sky=s.sky??4;state.lat=s.lat??home.lat;state.lon=s.lon??home.lon;}}catch(e){}}
 
+function setFs(on){
+  state.fs=on;cv.parentElement.classList.toggle('fs',on);document.body.classList.toggle('fsopen',on);
+  try{
+    if(on&&document.documentElement.requestFullscreen)document.documentElement.requestFullscreen().catch(()=>{});
+    else if(!on&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  }catch(e){}
+  resize();
+}
+function setOnly(on){
+  state.only=on;$('o-only').checked=on;$('fs-only').classList.toggle('on',on);renderPanels();draw();
+}
 function setMode(m){
   state.mode=m;$('m-sky').classList.toggle('on',m==='sky');$('m-look').classList.toggle('on',m==='look');
   $('lookctl').style.display=m==='look'?'':'none';
@@ -993,6 +1034,12 @@ function init(){
   $('home').onclick=()=>{state.lat=home.lat;state.lon=home.lon;$('lat').value=home.lat;$('lon').value=home.lon;$('latv').textContent=home.lat.toFixed(3);$('lonv').textContent=home.lon.toFixed(3);save();update();};
   $('geo').onclick=()=>{if(!navigator.geolocation){alert('この端末は位置情報に対応していません');return;}
     navigator.geolocation.getCurrentPosition(p=>{state.lat=p.coords.latitude;state.lon=p.coords.longitude;$('lat').value=state.lat.toFixed(4);$('lon').value=state.lon.toFixed(4);$('latv').textContent=state.lat.toFixed(3);$('lonv').textContent=state.lon.toFixed(3);save();update();},err=>alert('位置情報を取得できませんでした：'+err.message));};
+  $('fsbtn').onclick=()=>setFs(true);$('fs-close').onclick=()=>setFs(false);
+  $('fs-mode').onclick=()=>setMode(state.mode==='sky'?'look':'sky');
+  $('fs-only').onclick=()=>setOnly(!state.only);$('o-only').onchange=e=>setOnly(e.target.checked);
+  $('fs-sensor').onclick=()=>$('sensorbtn').click();$('fs-cam').onclick=()=>$('cambtn').click();
+  document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&state.fs)setFs(false);});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&state.fs)setFs(false);});
   $('cambtn').onclick=()=>state.cam?stopCam():startCam();
   $('m-sky').onclick=()=>setMode('sky');$('m-look').onclick=()=>setMode('look');
   $('sensorbtn').onclick=()=>sens.on?stopSensor():startSensor();
