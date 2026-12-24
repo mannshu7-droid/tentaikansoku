@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>天体観測アシスタント（品川区豊町）</title>
-<meta name="claude:search" content="Astronomy observing helper showing the sky right now, with separate views for the star chart, a list of objects and explanations. A dialog changes the date and time. Shows the Moon, planets, bright stars and the deep-sky objects a chosen telescope can reach. Layouts for phone and tablet, dark night-sky styling, red night-vision mode. Also known as a planetarium or star chart.">
+<meta name="claude:search" content="Astronomy observing helper showing the sky right now, with separate views for the star chart, a moon map with craters and a moon-age calendar, a list of objects and explanations. A dialog changes the date and time. Shows the Moon, planets, bright stars and the deep-sky objects a chosen telescope can reach. Layouts for phone and tablet, dark night-sky styling, red night-vision mode. Also known as a planetarium or star chart.">
 
 <style>
 :root{color-scheme:dark;--bg:#070b16;--panel:#0f1629;--panel2:#18223f;--line:#2b3a66;--tx:#e6ecff;--dim:#a3b0d6;--acc:#7fb2ff;--on:#2a4a8f;--sel:#ffe27a;--ok:#5fd68a;--warn:#ffc15e;--bad:#ff8b8b}
@@ -83,6 +83,20 @@ canvas#sky{position:absolute;left:0;top:0;width:100%;z-index:1}
 .warn{color:var(--warn)}
 label.chk{display:flex;align-items:center;gap:10px;min-height:44px}
 
+/* 月 */
+.mgrid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#pg-moon h2{font-size:18px;margin:0 0 4px}
+#moonbox{aspect-ratio:1;width:100%;max-width:min(100%,74vh);margin:0 auto;background:#02040a;border-radius:12px;overflow:hidden}
+#moonmap{display:block;width:100%;height:100%}
+.pan{background:var(--panel);border-radius:12px;padding:12px 14px;line-height:1.55}
+.pan p{font-size:15px;margin-top:4px}
+#moonsel{min-height:96px}#moonsel b{font-size:18px}
+#moonbest{display:flex;flex-wrap:wrap;gap:8px}
+#cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center;font-size:13px;color:var(--dim);margin-top:8px}
+#cal button{display:flex;flex-direction:column;align-items:center;padding:4px 0;line-height:1.3;border-color:transparent;font-size:14px}
+#cal button.today{border-color:var(--sel)}
+#cal canvas{width:28px;height:28px;margin:2px 0}
+#cal small{color:inherit}
 /* 解説 */
 #pg-guide h2{font-size:20px;margin:22px 0 8px;line-height:1.3}
 #pg-guide h2:first-child{margin-top:4px}
@@ -96,6 +110,7 @@ li{margin:5px 0}
 .key li{display:flex;gap:12px;align-items:center}
 .key svg{flex:none;color:#8fd6ff}
 
+@media(min-width:700px){.mgrid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
 /* ダイアログ */
 #shade{position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,.35)}
 .dlg{position:fixed;z-index:1101;left:0;right:0;bottom:0;max-height:82%;overflow-y:auto;background:var(--panel);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:14px 16px 20px;display:flex;flex-direction:column;gap:14px}
@@ -160,6 +175,7 @@ body.red #redveil{display:block}
 
 <nav aria-label="ページ">
   <a href="#chart"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M7.5 14l3-5 3.500 3 3-4"/></svg>星図</a>
+  <a href="#moon"><svg viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/></svg>月</a>
   <a href="#list"><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg>天体リスト</a>
   <a href="#guide"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zm0 0v14"/></svg>解説</a>
 </nav>
@@ -195,6 +211,21 @@ body.red #redveil{display:block}
   </div>
 </section>
 
+<section id="pg-moon" class="page" hidden><div class="in mgrid">
+  <div class="mgrid" style="grid-template-columns:minmax(0,1fr)">
+    <div id="moonbox"><canvas id="moonmap" aria-label="月面の地図"></canvas></div>
+    <div class="row"><button id="mzoom" aria-pressed="false">拡大</button><button id="mirror" aria-pressed="false">左右反転</button><button id="findmoon">星図で探す</button></div>
+    <div class="pan" id="moonsel"></div>
+  </div>
+  <div class="mgrid" style="grid-template-columns:minmax(0,1fr)">
+    <div class="pan" id="moonhead"></div>
+    <div class="pan"><h2>見頃の地形</h2><div id="moonbest"></div></div>
+    <div class="pan"><div class="row"><h2 id="calttl" style="margin-right:auto"></h2><button id="calprev" aria-label="前の月">前</button><button id="calnext" aria-label="次の月">次</button></div>
+      <div id="cal"></div><p class="dim">日付を押すと、その日の21時の月と星空に変わります。数字は月齢です。</p></div>
+    <div class="pan"><h2>日本で見られる次の月食</h2><div id="eclipse"></div></div>
+  </div>
+</div></section>
+
 <section id="pg-list" class="page" hidden><div class="in">
   <div class="bar">
     <div class="seg" id="tabs"><button data-tab="bodies">月・惑星</button><button data-tab="dso">星雲・星団</button><button data-tab="star">明るい星</button></div>
@@ -227,6 +258,10 @@ body.red #redveil{display:block}
     <li>すばるなど大きな星団：16倍。</li>
   </ul>
   <p class="warn">太陽には絶対に向けないでください。失明の危険があります。</p>
+
+  <h2>月の地図の使い方</h2>
+  <p>地図は北が上で、その時刻の満ち欠けに合わせて影が付きます。緑の点が、影がくっきりして見頃の地形です。望遠鏡で左右が逆に見えるときは「左右反転」を押すと見比べやすくなります。</p>
+  <p>地図は計算で描いた絵です。名前のある地形は実際の位置と大きさに合わせていますが、名前のない小さなクレーターは雰囲気を出すためのものです。実際の月はわずかに首を振るように傾くため、端の地形は少しずれます。</p>
 
   <h2>空にかざす・カメラ</h2>
   <p>「空にかざす」を押すと、端末の背面を向けた方向の星が出ます。センサーのない端末では、指でドラッグして向きを変えます。</p>
@@ -1039,7 +1074,7 @@ function renderSummary(){
     '<li>見える明るさの限界（目安）：肉眼で約'+S.nelm.toFixed(1)+'等'+(state.aperture?'、口径'+state.aperture+'mmで約'+(S.nelm+S.gain).toFixed(1)+'等':'')+'</li></ul>';
   const g=$('moonicon').getContext('2d');moonShape(g,72,72,66,moon.illum,moon.waxing);
 }
-function renderPanels(){renderList();renderQuick();renderSummary();renderDetail();}
+function renderPanels(){renderList();renderQuick();renderSummary();renderDetail();renderMoon();}
 function scopeTip(o){
   if(state.aperture!==50)return '';
   if(o.kind==='moon')return '16倍で全体、57倍でクレーターの縁を。';
@@ -1075,10 +1110,195 @@ function select(id,center){
   if(center&&o&&state.mode==='look'&&!sens.on&&o.alt>-5)centerOn(o);
 }
 
+/* ================= 月のページ ================= */
+/* 地形：[名前, 種類, 緯度, 経度(東+), 直径km, 説明]  海の形は MARE で別に描く */
+const LUNA=[
+ ['静かの海','海',9,31,870,'アポロ11号が1969年に着陸した海。肉眼でも黒っぽく見えます。'],
+ ['晴れの海','海',28,18,670,'静かの海の隣にある丸い海。'],
+ ['雨の海','海',35,-16,1150,'大きな衝突の跡に溶岩がたまってできた、とても大きな海。'],
+ ['危機の海','海',17,59,560,'ほかの海から離れた丸い海。月の右端近くで見つけやすい目印です。'],
+ ['豊かの海','海',-6,51,840,'静かの海の南東に続く海。'],
+ ['神酒の海','海',-15,35,340,'小さな丸い海。縁にテオフィルスが並びます。'],
+ ['雲の海','海',-20,-16,710,'月の南寄りの海。東の端に「直線の壁」があります。'],
+ ['湿りの海','海',-24,-39,390,'南西の小さな丸い海。北の縁にガッサンディがあります。'],
+ ['氷の海','海',57,-3,1600,'月の北側に東西へ細長く伸びる海。'],
+ ['嵐の大洋','海',17,-56,2590,'月でいちばん大きな海。月の左側に広がります。'],
+ ['虹の入江','入江',44.1,-31.5,236,'雨の海の縁にある半円形の入江。朝日が当たる頃は縁の山が弓のように光ります。'],
+ ['アペニン山脈','山脈',19,-3,600,'雨の海の縁に連なる高さ約5kmの山脈。半月の頃に見事な影ができます。'],
+ ['直線の壁','崖',-21.8,-7.8,110,'長さ約110kmのまっすぐな崖。上弦の翌日頃に黒い線、下弦の頃に白い線に見えます。'],
+ ['ティコ','クレーター',-43.3,-11.4,85,'約1億年前にできた新しいクレーター。満月の頃は、四方に伸びる明るいすじ（光条）が目立ちます。'],
+ ['コペルニクス','クレーター',9.6,-20.1,93,'段々になった壁と中央の山を持つ、代表的なクレーター。'],
+ ['ケプラー','クレーター',8.1,-38,32,'嵐の大洋にある、小さいけれど光条が明るいクレーター。'],
+ ['アリスタルコス','クレーター',23.7,-47.4,40,'月面でとくに明るいクレーター。満月の頃は白い点に見えます。'],
+ ['プラトー','クレーター',51.6,-9.4,101,'底が溶岩で埋まり、黒く平らに見えるクレーター。'],
+ ['クラビウス','クレーター',-58.8,-14.1,231,'南にある巨大なクレーター。中に小さなクレーターが弧を描いて並びます。'],
+ ['プトレマイオス','クレーター',-9.2,-1.8,154,'月の中央近くで縦に3つ並ぶクレーターのうち、いちばん大きなもの。'],
+ ['アルフォンスス','クレーター',-13.4,-2.8,119,'プトレマイオスのすぐ南。中央に小さな山があります。'],
+ ['アルザッケル','クレーター',-18.2,-1.9,97,'3つ並ぶクレーターの南端。壁がくっきりしています。'],
+ ['テオフィルス','クレーター',-11.4,26.4,100,'深さ約4km。中央の山が目立ちます。月齢5〜6頃が見頃です。'],
+ ['キリルス','クレーター',-13.2,24,98,'テオフィルスに一部を壊された、より古いクレーター。'],
+ ['カタリナ','クレーター',-18,23.6,100,'テオフィルス、キリルスと並ぶ古いクレーター。'],
+ ['アルキメデス','クレーター',29.7,-4,83,'雨の海の中にある、底の平らなクレーター。'],
+ ['エラトステネス','クレーター',14.5,-11.3,58,'アペニン山脈の端にある、深く整ったクレーター。'],
+ ['アリストテレス','クレーター',50.2,17.4,87,'氷の海の縁にあり、南のエウドクソスと並んで見えます。'],
+ ['エウドクソス','クレーター',44.3,16.3,67,'アリストテレスの南にあるクレーター。'],
+ ['ポシドニウス','クレーター',31.8,29.9,95,'晴れの海の縁にあるクレーター。底に割れ目があります。'],
+ ['アトラス','クレーター',46.7,44.4,87,'隣のヘラクレスと2つ並んで見えます。'],
+ ['ヘラクレス','クレーター',46.7,39.1,69,'アトラスの隣。底が暗いクレーターです。'],
+ ['ラングレヌス','クレーター',-8.9,61.1,127,'豊かの海の縁にある大きなクレーター。三日月の頃が見頃です。'],
+ ['ペタビウス','クレーター',-25.3,60.4,177,'三日月の頃に見やすい大きなクレーター。底に長い谷が走ります。'],
+ ['ガッサンディ','クレーター',-17.6,-40.1,110,'湿りの海の北の縁にあるクレーター。'],
+ ['グリマルディ','クレーター',-5.2,-68.6,172,'月の左端近くにある、底のとても暗いクレーター。'],
+ ['アポロ11号の着陸地点','着陸地点',0.67,23.47,0,'1969年7月、人類が初めて月に立った場所。着陸船は小さすぎて望遠鏡では見えません。']
+].map((a,i)=>({i,name:a[0],type:a[1],lat:a[2],lon:a[3],km:a[4],note:a[5]}));
+/* 海の形：緯度, 経度, 東西の半径°, 南北の半径°, 暗さ */
+const MARE=[[34,-17,18,16,1],[28,18,11,9,1],[9,30,12,9,1.1],[17,59,8,7,1.1],[-3,51,8,7,.95],[-12,52,6,7,.9],[-15,35,5.5,5.5,.95],[-20,-16,11,10,.95],[-24,-39,6.500,6.500,1],
+ [57,-28,9,3.500,.8],[58,-8,11,3.500,.85],[57,12,10,3.500,.85],[54,30,8,3.500,.75],[22,-56,13,16,1],[4,-50,14,11,1],[-7,-42,10,8,.95],[40,-60,8,10,.9],[6,-31,10,9,.9],[-10,-23,7,6,.95],[13,4,4,4,.85],[2,1,4,2.500,.7],[44,-31,4.500,3.500,.95],[38,29,4,3,.6]];
+const MN=900, moonv={img:null,ph:null,sel:null,mirror:false,zoom:1,cx:0,cy:0,base:null,hits:[],cal:null};
+const mvec=(lat,lon)=>[cos(lat*D2R)*sin(lon*D2R),sin(lat*D2R),cos(lat*D2R)*cos(lon*D2R)]; // 右=東, 上=北, 手前
+const sunOn=(f,ph)=>Math.asin(clamp(cos(f.lat*D2R)*cos((f.lon-(180-ph))*D2R),-1,1))*R2D; // その地点の太陽高度
+
+function moonBase(){ // 明るさと凹凸の地図（最初の1回だけ作る）
+  const n=MN*MN,alb=new Float32Array(n).fill(.86),dx=new Float32Array(n),dy=new Float32Array(n),sea=new Float32Array(n);
+  let seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
+  const R=MN/2-2;
+  // 半径 rad°の範囲の画素について fn(添字, 中心からの角距離°, 東西の差°, 南北の差°)
+  const stamp=(lat,lon,rad,fn)=>{
+    const c=mvec(lat,lon),e=[cos(lon*D2R),0,-sin(lon*D2R)],u=cross(c,e),s=sin(Math.min(rad,90)*D2R)*R+2;
+    const X=MN/2+c[0]*R,Y=MN/2-c[1]*R;
+    for(let y=Math.max(0,Y-s|0);y<Math.min(MN,Y+s+1);y++)for(let x=Math.max(0,X-s|0);x<Math.min(MN,X+s+1);x++){
+      const a=(x+.5-MN/2)/R,b=(MN/2-y-.5)/R,q=1-a*a-b*b;if(q<=0)continue;
+      const p=[a,b,Math.sqrt(q)],d=Math.acos(clamp(dot(p,c),-1,1))*R2D;if(d>rad)continue;
+      const pe=dot(p,e),pu=dot(p,u),l=Math.hypot(pe,pu)||1;fn(y*MN+x,d,pe/l*d,pu/l*d,a,b);
+    }};
+  for(const [lat,lon,rx,ry,k] of MARE)stamp(lat,lon,Math.max(rx,ry)*1.35,(i,d,e,u,a,b)=>{
+    const w=.09*sin(a*31+b*17)+.07*sin(b*43-a*23)+.05*sin(a*71+b*59);
+    const v=clamp((1.1-Math.hypot(e/rx,u/ry)+w)*5,0,1)*k;if(v>sea[i])sea[i]=v;});
+  for(let i=0;i<n;i++){const x=i%MN/MN,y=(i/MN|0)/MN;alb[i]-=.4*sea[i]-.03*sin(x*40+sin(y*33)*2)*sin(y*37+sin(x*29)*2);}
+  const crater=(lat,lon,r,dep,floor)=>stamp(lat,lon,r*1.6,(i,d,e,u)=>{
+    const t=d/r;let s=0; // 斜面：内壁は中心へ下り、外壁は外へ下る
+    if(t<1)s=t>.55?-1.5*(t-.55)/.45:0;else s=1.1*(1.6-t)/.6;
+    const l=d||1;dx[i]+=s*dep*e/l;dy[i]+=s*dep*u/l;
+    if(floor&&t<.8)alb[i]=floor;});
+  for(let k=0;k<900;k++){const lat=Math.asin(rnd()*2-1)*R2D,lon=rnd()*180-90,r=.35+1.9*Math.pow(rnd(),4);
+    const v=mvec(lat,lon),i=(MN/2-v[1]*R|0)*MN+(MN/2+v[0]*R|0);if(sea[i]>.4&&rnd()<.88)continue;crater(lat,lon,r,.3);}
+  for(const f of LUNA)if(f.type==='クレーター')crater(f.lat,f.lon,f.km/60.6,.5,{'プラトー':.42,'グリマルディ':.4,'ヘラクレス':.6}[f.name]);
+  for(let k=0;k<110;k++){const t=rnd();crater(14+15*t+(rnd()-.5)*2,-10+14*t+rnd()*3.500,.3+rnd()*.8,-.3);} // アペニン山脈
+  for(let k=0;k<80;k++){const t=rnd()*PI,q=1+rnd()*.25;crater(44+6*q*sin(t),-31.5-7.5*q*cos(t),.3+rnd()*.5,-.3);} // 虹の入江の縁
+  stamp(-21.8,-7.8,2.200,(i,d,e,u)=>{if(Math.abs(e+u*.35)<.35)dx[i]-=.6;}); // 直線の壁（西側が低い）
+  const rays=(lat,lon,len,pow,cnt)=>{const ang=[...Array(cnt)].map(()=>[rnd()*360,.5+rnd()*.5]);
+    stamp(lat,lon,len,(i,d,e,u)=>{const z=mod(Math.atan2(u,e)*R2D,360);let v=.5*Math.exp(-d/(len*.1));
+      for(const [q,l] of ang){const o=Math.abs(mod(z-q+180,360)-180)*D2R*d;if(o<6&&d<len*l)v+=.55*Math.exp(-o*o/1.6)*(1-d/(len*l));}
+      alb[i]=Math.min(1.08,alb[i]+pow*Math.min(1,v));});};
+  rays(-43.3,-11.4,75,.32,13);rays(9.6,-20.1,20,.3,11);rays(8.1,-38,13,.3,8);rays(23.7,-47.4,9,.42,6);
+  return {alb,dx,dy,R};
+}
+function moonRender(ph){
+  const B=moonv.base||(moonv.base=moonBase()),im=document.createElement('canvas');im.width=im.height=MN;
+  const g=im.getContext('2d'),D=g.createImageData(MN,MN),o=D.data,ss=(180-ph)*D2R,sx=sin(ss),sz=cos(ss);
+  for(let y=0,i=0;y<MN;y++)for(let x=0;x<MN;x++,i++){
+    const a=(x+.5-MN/2)/B.R,b=(MN/2-y-.5)/B.R,q=1-a*a-b*b;if(q<=0)continue;
+    const z=Math.sqrt(q),m=a*sx+z*sz,l=Math.hypot(a,z)||1;
+    // 凹凸：東向き・北向きの傾きで太陽の当たり方を変える
+    const ex=z/l,ez=-a/l,tilt=B.dx[i]*(ex*sx+ez*sz)+B.dy[i]*(-b*a/l*sx-b*z/l*sz);
+    let v=m<=-.02?0:Math.pow(clamp(m+.02,0,1),.38)*clamp(1+1.5*tilt/(m+.35),.12,1.7);
+    v=Math.max(v*B.alb[i],.075*B.alb[i]);
+    const c=clamp(v*250,0,255),k=i*4;o[k]=c;o[k+1]=c*.975;o[k+2]=c*.91;o[k+3]=clamp((1-Math.sqrt(1-q))*B.R*1.2,0,1)*255;
+  }
+  g.putImageData(D,0,0);moonv.img=im;moonv.ph=ph;
+}
+function drawMoonMap(){
+  const c2=$('moonmap'),box=c2.parentElement,w=box.clientWidth;if(!w||!SKY)return;
+  const ph=SKY.moon.ph;
+  if(!moonv.img||Math.abs(mod(ph-moonv.ph+180,360)-180)>.4)moonRender(ph);
+  const q=window.devicePixelRatio||1;c2.width=c2.height=Math.round(w*q);
+  const c=c2.getContext('2d');c.setTransform(q,0,0,q,0,0);
+  const R=(w/2-10)*moonv.zoom,mx=moonv.mirror?-1:1,X=w/2-moonv.cx*R*mx,Y=w/2+moonv.cy*R;
+  c.save();c.translate(X,Y);c.scale(mx,1);const k=R/moonv.base.R*MN/2;c.imageSmoothingQuality='high';c.drawImage(moonv.img,-k,-k,2*k,2*k);c.restore();
+  moonv.hits=[];const L=[],big=moonv.zoom>1;
+  for(const f of LUNA){
+    const v=mvec(f.lat,f.lon),x=X+mx*v[0]*R,y=Y-v[1]*R,alt=sunOn(f,ph),sel=moonv.sel===f.i;
+    if(x<0||x>w||y<0||y>w)continue;
+    moonv.hits.push({x,y,f});
+    const best=moonBest(f,ph),sea=f.type==='海';
+    if(!sea){c.beginPath();c.arc(x,y,sel?6:best?4:2.500,0,2*PI);c.fillStyle=sel?'#ffe27a':best?'#5fd68a':'rgba(127,178,255,.9)';c.fill();c.lineWidth=1;c.strokeStyle='rgba(0,0,0,.7)';c.stroke();}
+    if(sel||sea||best||big)L.push({t:f.name,x,y:sea?y+4:y-8,p:sel?0:best?1:sea?2:3,col:sel?'#ffe27a':best?'#8ff0b0':'#e6ecff'});
+  }
+  c.font='bold 13px sans-serif';c.textAlign='center';c.lineJoin='round';const bx=[];
+  for(const l of L.sort((a,b)=>a.p-b.p)){const h=c.measureText(l.t).width/2,x=clamp(l.x,h+4,w-h-4),b=[x-h-2,l.y-13,x+h+2,l.y+4];
+    if(bx.some(r=>b[0]<r[2]&&b[2]>r[0]&&b[1]<r[3]&&b[3]>r[1]))continue;bx.push(b);
+    c.lineWidth=3.500;c.strokeStyle='rgba(0,0,0,.8)';c.strokeText(l.t,x,l.y);c.fillStyle=l.col;c.fillText(l.t,x,l.y);}
+}
+const moonBest=(f,ph)=>{const a=sunOn(f,ph);return f.type!=='海'&&f.type!=='着陸地点'&&a>1.500&&a<18&&Math.abs(f.lon)<75;};
+const MOON_TIP=['太陽と同じ方向にあり、見えません。月明かりがないので、星雲や星団を見るのに向いています。',
+ '夕方の西の空に見えます。暗い側がうっすら光るのは「地球照」。地球で反射した太陽の光が月を照らしています。',
+ '夕方に南の空高く見え、真夜中頃に沈みます。明暗の境目に影が長く伸び、クレーターがよく見えます。',
+ '日ごとに左側へ光が広がり、コペルニクスや虹の入江が順に見えてきます。',
+ '影がなく平坦に見えますが、ティコから伸びる明るいすじ（光条）が見頃です。まぶしいので16倍がおすすめです。',
+ '日没のあと遅れて昇ります。右側の危機の海から先に影へ入っていきます。',
+ '真夜中頃に昇り、明け方に南の空高く見えます。上弦と逆の左半分が光ります。',
+ '明け方の東の空に見えます。太陽が昇る前に観察を終えてください。'];
+/* 日本で見られる次の月食 */
+const ECL=[['2028-07-07T03:20:00+09:00','部分月食','2028年7月7日の明け方。食の最大は3時20分頃'],['2029-01-01T01:52:00+09:00','皆既月食','2029年1月1日の未明。食の最大は1時52分頃']];
+const phaseAt=ms=>{const d=jdOf(ms)-2451545;return mod(moonEq(d).lon-sunEq(d).lon,360);};
+function renderMoon(){
+  if($('pg-moon').hidden||!SKY)return;
+  const m=SKY.moon,ph=m.ph;
+  $('moonhead').innerHTML='<h2>'+(state.live?'今の月':fmtTime(state.t)+' の月')+'</h2><p><b>'+m.phase+'</b>　月齢 '+m.age.toFixed(1)+'<br>'+posText(m)+'<br><span class="dim">'+evText('moon')+'</span></p><p>'+MOON_TIP[Math.floor(mod(ph+22.5,360)/45)]+'</p>';
+  const f=moonv.sel==null?null:LUNA[moonv.sel];
+  if(f){const a=sunOn(f,ph);
+    const s=a<=0?['いまは影の中で見えません','dim']:moonBest(f,ph)?['いま見頃です。影で凹凸がくっきり見えます','r-a']:f.type==='海'?['いま光が当たっています','r-a']:a>45?['光が真上から当たり、凹凸は目立ちません','dim']:['いま光が当たっています','r-b'];
+    $('moonsel').innerHTML='<b>'+f.name+'</b>　<small style="display:inline">'+f.type+(f.km?(f.type==='山脈'||f.type==='崖'?'・長さ約':'・直径約')+f.km+'km':'')+'</small><p>'+f.note+'</p><p class="'+s[1]+'">'+s[0]+'</p>';
+  }else $('moonsel').innerHTML='<p class="dim">地形をタップすると説明が出ます。</p>';
+  const b=LUNA.filter(x=>moonBest(x,ph)).sort((x,y)=>y.km-x.km).slice(0,8);
+  $('moonbest').innerHTML=b.length?b.map(x=>'<button data-luna="'+x.i+'"'+(moonv.sel===x.i?' aria-pressed="true"':'')+'>'+x.name+'</button>').join(''):'<p class="dim">'+(m.illum<.03?'新月の頃で、月は見えません。':'影のくっきりした地形は少ない時期です。海の模様や光条を見てみましょう。')+'</p>';
+  const e=ECL.filter(x=>Date.parse(x[0])>state.t);
+  $('eclipse').innerHTML=e.length?'<ul>'+e.map(x=>'<li><b>'+x[1]+'</b>　'+x[2]+'</li>').join('')+'</ul>':'<p class="dim">登録済みの月食はありません。</p>';
+  drawMoonMap();renderCal();
+}
+function renderCal(){
+  const now=new Date(state.t+JST),c=moonv.cal||[now.getUTCFullYear(),now.getUTCMonth()];
+  const t0=Date.UTC(c[0],c[1],1)-JST,n=new Date(Date.UTC(c[0],c[1]+1,0)).getUTCDate(),wd=new Date(t0+JST).getUTCDay();
+  const day=x=>Math.floor((x+JST)/864e5),sel=day(state.t),today=day(Date.now());
+  $('calttl').textContent=c[0]+'年'+(c[1]+1)+'月';
+  let h=[...WD].map(x=>'<span>'+x+'</span>').join('')+'<i></i>'.repeat(wd);
+  for(let d=0;d<n;d++){
+    const t=t0+d*864e5,a=phaseAt(t),b=mod(phaseAt(t+864e5)-a,360),k=[0,90,180,270].findIndex(p=>mod(p-a,360)<b),dn=day(t);
+    const age=phaseAt(t+21*36e5)/360*29.530589,nm=k<0?'':['新月','上弦','満月','下弦'][k];
+    h+='<button data-day="'+t+'" class="'+(dn===today?'today':'')+'" aria-pressed="'+(dn===sel)+'" aria-label="'+(d+1)+'日 月齢'+age.toFixed(1)+nm+'"><b>'+(d+1)+'</b><canvas width="64" height="64"></canvas><small>'+(nm||age.toFixed(1))+'</small></button>';
+  }
+  $('cal').innerHTML=h;
+  $('cal').querySelectorAll('button').forEach(b=>{const p=phaseAt(+b.dataset.day+21*36e5);moonShape(b.querySelector('canvas').getContext('2d'),32,32,29,(1-cos(p*D2R))/2,p<180);});
+}
+function pickLuna(i){moonv.sel=i;if(moonv.zoom>1&&i!=null)centerLuna();renderMoon();}
+function centerLuna(){const f=LUNA[moonv.sel??-1],v=f?mvec(f.lat,f.lon):[0,0];moonv.cx=v[0];moonv.cy=v[1];}
+function initMoon(){
+  $('mirror').onclick=()=>{moonv.mirror=!moonv.mirror;press('mirror',moonv.mirror);drawMoonMap();};
+  $('mzoom').onclick=()=>{moonv.zoom=moonv.zoom>1?1:2.600;press('mzoom',moonv.zoom>1);
+    if(moonv.zoom>1){if(moonv.sel!=null)centerLuna();else{moonv.cx=sin(clamp(90-SKY.moon.ph%180,-60,60)*D2R);moonv.cy=0;}}else moonv.cx=moonv.cy=0;
+    $('moonmap').style.touchAction=moonv.zoom>1?'none':'auto';drawMoonMap();};
+  $('findmoon').onclick=()=>{select('moon',true);location.hash='#chart';};
+  $('moonbest').onclick=e=>{const b=e.target.closest('[data-luna]');if(b)pickLuna(+b.dataset.luna);};
+  $('cal').onclick=e=>{const b=e.target.closest('[data-day]');if(b)setTime(+b.dataset.day+21*36e5);};
+  const mv=k=>{const n=new Date(state.t+JST),c=moonv.cal||[n.getUTCFullYear(),n.getUTCMonth()],d=new Date(Date.UTC(c[0],c[1]+k,1));moonv.cal=[d.getUTCFullYear(),d.getUTCMonth()];renderCal();};
+  $('calprev').onclick=()=>mv(-1);$('calnext').onclick=()=>mv(1);
+  const c=$('moonmap');let dn=null;
+  c.addEventListener('pointerdown',e=>{dn={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,mv:false};if(moonv.zoom>1)c.setPointerCapture(e.pointerId);});
+  c.addEventListener('pointermove',e=>{if(!dn)return;if(Math.hypot(e.clientX-dn.x,e.clientY-dn.y)>6)dn.mv=true;
+    if(moonv.zoom>1&&dn.mv){const R=(c.clientWidth/2-10)*moonv.zoom;moonv.cx=clamp(moonv.cx-(e.clientX-dn.lx)/R*(moonv.mirror?-1:1),-1,1);moonv.cy=clamp(moonv.cy+(e.clientY-dn.ly)/R,-1,1);drawMoonMap();}
+    dn.lx=e.clientX;dn.ly=e.clientY;});
+  c.addEventListener('pointercancel',()=>{dn=null;});
+  c.addEventListener('pointerup',e=>{if(dn&&!dn.mv){const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;let b=null,bd=26;
+      for(const h of moonv.hits){const d=Math.hypot(h.x-x,h.y-y)+(h.f.type==='海'?8:0);if(d<bd){bd=d;b=h;}}
+      pickLuna(b?b.f.i:null);}dn=null;});
+  const mo=new ResizeObserver(()=>{if(!$('pg-moon').hidden)drawMoonMap();});mo.observe(c.parentElement);
+}
+
 /* ================= 時刻・設定 ================= */
 const WD='日月火水木金土';
 const fmtTime=ms=>{const d=new Date(ms+JST);return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+'('+WD[d.getUTCDay()]+') '+hm(ms);};
 function setTime(ms,live){
+  moonv.cal=null;
   state.t=ms;state.live=!!live;
   if(document.activeElement!==$('dt')||!live)$('dt').value=toJstInput(ms);
   const w=windowFor(ms);$('slider').value=clamp(Math.round((ms-w.t0)/300000)*5,0,1440);
@@ -1095,12 +1315,13 @@ function update(){SKY=compute(state.t);renderPanels();draw();}
 function save(){try{localStorage.setItem('astro.settings',JSON.stringify({aperture:state.aperture,sky:state.sky,lat:state.lat,lon:state.lon}));}catch(e){}}
 function load(){try{const s=JSON.parse(localStorage.getItem('astro.settings')||'null');if(s){state.aperture=s.aperture??50;state.sky=s.sky??4;state.lat=s.lat??home.lat;state.lon=s.lon??home.lon;}}catch(e){}}
 
-/* ページ切り替え（#chart / #list / #guide） */
+/* ページ切り替え（#chart / #moon / #list / #guide） */
 function route(){
-  const pg=['list','guide'].includes(location.hash.slice(1))?location.hash.slice(1):'chart';
-  for(const p of ['chart','list','guide'])$('pg-'+p).hidden=p!==pg;
+  const pg=['moon','list','guide'].includes(location.hash.slice(1))?location.hash.slice(1):'chart';
+  for(const p of ['chart','moon','list','guide'])$('pg-'+p).hidden=p!==pg;
   document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==='#'+pg?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   if(pg==='chart')resize();
+  if(pg==='moon')renderMoon();
 }
 /* ダイアログ */
 let dlg=null,dlgFrom=null;
@@ -1277,7 +1498,7 @@ function init(saved){
   const ro=new ResizeObserver(resize);ro.observe(cv.parentElement);
   window.addEventListener('hashchange',route);
   $('fovv').textContent=state.fov;
-  goNow();setMode('sky');route();
+  initMoon();goNow();setMode('sky');route();
   if(saved&&saved.t){state.sel=saved.sel;state.tab=saved.tab||'bodies';if(!saved.live)setTime(saved.t);setOnly(!!saved.only);}
 }
 const hot=window.claude&&window.claude.hot;
