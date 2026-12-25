@@ -1399,16 +1399,34 @@ function enterLook(){ // タッチ端末ではそのままセンサー連動を�
 
 /* ================= センサー ================= */
 let sensTimer=0;
+/* iPhone：alpha は滑らかだが北の基準がない。コンパス値は北が分かるが、カメラの高度が約45°を
+   超えると基準が「カメラの向き」から「端末の上端の向き」に替わり、180°飛ぶ。
+   そこで動きは alpha で追い、コンパスは信頼できる姿勢のときだけ北とのずれ(sens.off)の補正に使う。 */
+const wrap180=x=>mod(x+180,360)-180;
+function iosNorth(e,up,dir){
+  if(e.webkitCompassAccuracy<0)return; // 値が無効
+  const alt=Math.asin(clamp(dir[2],-1,1))*R2D, good=(alt>-35&&alt<35)||alt<-55;
+  if(!good&&sens.off!=null)return;
+  const ref=Math.abs(alt)<45?dir:up;
+  const d=wrap180(e.webkitCompassHeading-Math.atan2(ref[0],ref[1])*R2D);
+  if(sens.off==null||(good&&!sens.offOk)){sens.off=d;sens.offOk=good;sens.odd=0;return;}
+  const diff=wrap180(d-sens.off);
+  if(Math.abs(diff)>60){if(++sens.odd>40){sens.off=d;sens.odd=0;}return;} // 一瞬の乱れは無視
+  sens.odd=0;sens.off=wrap180(sens.off+diff*0.03);
+}
 function onOri(e){
   if(e.type==='deviceorientation'&&sens.absSeen)return;
   let alpha=e.alpha,beta=e.beta,gamma=e.gamma,north=(e.type==='deviceorientationabsolute')||e.absolute===true;
-  if(typeof e.webkitCompassHeading==='number'){alpha=360-e.webkitCompassHeading;north=true;}
   if(alpha==null||beta==null||gamma==null)return;
   if(e.type==='deviceorientationabsolute')sens.absSeen=true;
   if(!sens.ok){sens.ok=true;renderDetail();}
-  sens.north=north;
   const a=alpha*D2R,b=beta*D2R,g=gamma*D2R;
   let right=applyR([1,0,0],a,b,g),up=applyR([0,1,0],a,b,g),dir=applyR([0,0,-1],a,b,g);
+  if(typeof e.webkitCompassHeading==='number'){
+    iosNorth(e,up,dir);north=sens.off!=null;
+    if(north){right=rotZ(right,-sens.off);up=rotZ(up,-sens.off);dir=rotZ(dir,-sens.off);}
+  }
+  sens.north=north;
   const ang=mod((screen.orientation&&screen.orientation.angle)||window.orientation||0,360);
   const neg=v=>v.map(x=>-x);
   let r2=right,u2=up;
@@ -1428,7 +1446,7 @@ async function startSensor(){
   if(state.mode!=='look'||sens.on)return;
   window.addEventListener('deviceorientationabsolute',onOri,true);
   window.addEventListener('deviceorientation',onOri,true);
-  sens.on=true;sens.ok=false;sens.raw=null;sens.absSeen=false;
+  sens.on=true;sens.ok=false;sens.raw=null;sens.absSeen=false;sens.off=null;sens.offOk=false;sens.odd=0;
   press('sensorbtn',true);press('fs-sensor',true);
   msg.textContent='センサーを確認しています…';
   clearTimeout(sensTimer);
